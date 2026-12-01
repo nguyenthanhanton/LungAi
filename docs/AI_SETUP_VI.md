@@ -209,3 +209,58 @@ các probe để lựa chọn cách sửa thư viện an toàn.
 vì có thể dẫn đến crash hoặc kết quả nghiên cứu bị sai.
 
 Tham khảo: https://github.com/pytorch/pytorch/issues/191367
+
+
+## 10. Mốc xác nhận thực nghiệm 01/12/2026 và bước RED-CNN tiếp theo
+
+**Đã chạy được:** Trong môi trường `lungai-sybil-clean`, mô hình
+`sybil_ensemble` xử lý CT DICOM 150 lát (series_id=1) và trả đủ 6 giá trị
+nguy cơ với process exit=0. Ví dụ risk_1_to_6_years:
+`[0.00196497024, 0.00573315517, 0.01099615500, 0.01572140106, 0.02111242850, 0.03410329084]`.
+Các giá trị là kết quả trên **một series**; không chứng minh tính chính xác,
+không được coi là kết luận chẩn đoán.
+
+Khởi chạy LungAI với Sybil đã xác minh:
+
+    cd /d D:\LungAi
+    conda activate lungai-app
+    set LUNGAI_SYBIL_ENV=lungai-sybil-clean
+    python -m desktop.main
+
+**RED-CNN: tìm thấy checkpoint gốc trong mã nguồn SSinyu:**
+https://github.com/SSinyu/RED-CNN/blob/master/save/REDCNN_100000iter.ckpt
+
+File được gắn mốc 100000 iteration và repository gốc lưu bằng
+`torch.save(self.REDCNN.state_dict(), ...)`. Đây chỉ là **một** checkpoint.
+Dùng thử cho v1; *không nhân bản thành v2*.
+
+Clone repository RED-CNN nếu máy chưa có (không tải dữ liệu CT từ xa):
+
+    cd /d D:\LungAi
+    git clone https://github.com/SSinyu/RED-CNN.git external/RED-CNN
+
+Trong `lungai-redcnn`, cài PyTorch tương thích với Python và GPU nếu còn
+thiếu, đồng thời dùng PyTorch có `torch.load(weights_only=True)`; cài
+`pydicom>=3,<4` và NumPy. Kiểm tra file trước khi chạy:
+
+    conda activate lungai-redcnn
+    python -m desktop.redcnn_checkpoint --checkpoint "D:\LungAi\external\RED-CNN\save\REDCNN_100000iter.ckpt"
+
+Chỉ chạy RED-CNN v1 khi kết quả `compatible_state_dict: true`. Công cụ
+hiển thị SHA-256 để lưu provenance nghiên cứu và **không** chạy CT.
+App có thể tự phát hiện file v1 tại đường dẫn `external/RED-CNN/save`;
+nếu lưu chỗ khác, đặt `LUNGAI_REDCNN_V1_CKPT` tới file đó.
+Không tự nhận diện checkpoint v2 vì chưa được xác nhận.
+
+**Chú ý:** Checkpoint SSinyu được huấn luyện từ CT liều thấp Mayo; thử
+trên bộ CT khác là đánh giá ngoài miền dữ liệu huấn luyện. Chỉ nên nói
+“đã chạy suy luận” sau khi worker trả về thành công; chưa thể kết luận
+“khử nhiễu tốt” khi chưa có ảnh đối chứng và chỉ số kiểm định.
+
+**MONAI:** Official bundle
+https://huggingface.co/MONAI/lung_nodule_ct_detection
+được huấn luyện theo LUNA16 và tài liệu mô tả GPU huấn luyện ít nhất
+16 GB VRAM. Máy RTX 3050 4 GB không được bảo đảm suy luận 3D thành công.
+Cần kiểm tra bundle, phiên bản thư viện, preprocess/affine và benchmark
+CPU hoặc GPU có VRAM phù hợp trước khi kết nối overlay. Nút detector
+vẫn là thử nghiệm.
