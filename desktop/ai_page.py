@@ -225,7 +225,7 @@ class AIPage(QWidget):
                     QMessageBox.warning(self, "DICOM RED-CNN không hợp lệ", str(exc))
                     return
             run = db.create_ai_run(series_id, "Sybil", branch)
-            args = ["-m", "desktop.sybil_worker", "--input", folder]
+            args = ["-m", "desktop.sybil_worker", "--input", folder, "--input-variant", branch]
             environment = os.environ.get("LUNGAI_SYBIL_ENV", "lungai-sybil")
         elif kind == "detector":
             bundle = Path(
