@@ -2,13 +2,16 @@
 import json
 import os
 from pathlib import Path
+import sys
 
 from PySide6.QtCore import QProcess, Signal
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView,
+    QPlainTextEdit, QApplication,
 )
 from desktop import db, dicom_store
+from desktop import ai_runtime
 
 class AIPage(QWidget):
     updated = Signal()
@@ -20,6 +23,7 @@ class AIPage(QWidget):
         self.rows = []
         self.stdout = b""
         self.stderr = b""
+        self.current_program = None
         layout = QVBoxLayout(self)
         title = QLabel("Phân tích AI — checkpoint thật")
         title.setStyleSheet("font-size: 23px; font-weight: bold;")
@@ -71,7 +75,27 @@ class AIPage(QWidget):
             ["Mô hình", "Biến thể", "Trạng thái", "Kết quả / lỗi"]
         )
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        layout.addWidget(self.table, 1)
+        layout.addWidget(self.table, 2)
+
+        log_bar = QHBoxLayout()
+        log_bar.addWidget(QLabel("Nhật ký chạy AI (lưu trên máy):"))
+        self.show_log_button = QPushButton("Xem log được chọn")
+        self.show_log_button.clicked.connect(self.show_selected_log)
+        log_bar.addWidget(self.show_log_button)
+        self.copy_log_button = QPushButton("Sao chép log")
+        self.copy_log_button.clicked.connect(self.copy_log)
+        log_bar.addWidget(self.copy_log_button)
+        diagnostics = QPushButton("Kiểm tra môi trường Conda")
+        diagnostics.clicked.connect(self.show_diagnostics)
+        log_bar.addWidget(diagnostics)
+        root_log = QVBoxLayout()
+        layout.addLayout(log_bar)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setPlaceholderText("Chọn bản ghi chạy AI để xem log chi tiết...")
+        self.log_view.setMaximumBlockCount(1500)
+        layout.addWidget(self.log_view, 1)
+        self.table.itemSelectionChanged.connect(self.show_selected_log)
         self.reload()
 
     def reload(self):
@@ -98,6 +122,7 @@ class AIPage(QWidget):
         if series_id is None:
             return
         rows = db.list_ai_runs(series_id)
+        self.rows = rows
         self.table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             preview = row["error"]
@@ -225,6 +250,16 @@ class AIPage(QWidget):
         else:
             return
         self.run_id = run
+        ai_runtime.append_log(run, "Run created: model=" + kind + ", series_id=" + str(series_id))
+        ai_runtime.append_log(run, "Target Conda environment: " + environment)
+        try:
+            python_exe = ai_runtime.resolve_python(environment)
+        except Exception as exc:
+            self._fail_start(str(exc))
+            return
+        self.current_program = str(python_exe)
+        ai_runtime.append_log(run, "Resolved worker Python: " + self.current_program)
+        ai_runtime.append_log(run, "Worker module: " + str(args[1]))
         self.stdout = b""
         self.stderr = b""
         self.process = QProcess(self)
@@ -241,9 +276,7 @@ class AIPage(QWidget):
         for button in self.run_buttons:
             button.setEnabled(False)
         self.status.setText(f"Đang chạy {kind} trong Conda {environment}...")
-        self.process.start(
-            "conda", ["run", "--no-capture-output", "-n", environment, "python", *args]
-        )
+        self.process.start(self.current_program, args)
         self.refresh_runs()
 
     def capture_output(self, is_error):
@@ -257,16 +290,78 @@ class AIPage(QWidget):
             self.stderr += chunk
         else:
             self.stdout += chunk
+        if chunk and self.run_id is not None:
+            message = chunk.decode("utf-8", errors="replace")
+            ai_runtime.append_log(
+                self.run_id, message, stream="STDERR" if is_error else "STDOUT"
+            )
+            self.log_view.setPlainText(ai_runtime.log_path(self.run_id).read_text(
+                encoding="utf-8", errors="replace"
+            )[-25000:])
+
+    def _fail_start(self, reason):
+        if self.run_id is not None:
+            ai_runtime.append_log(self.run_id, reason, stream="ERROR")
+            db.finish_ai_run(self.run_id, "failed", error=reason)
+        self.status.setText("Không chạy được AI: " + reason)
+        self._reset_process()
+        self.refresh_runs()
+
+    def _reset_process(self):
+        if self.process is not None:
+            self.process.deleteLater()
+            self.process = None
+        self.run_id = None
+        for button in self.run_buttons:
+            button.setEnabled(True)
 
     def process_error(self, error):
-        if self.process is not None:
-            self.status.setText(f"Lỗi khởi chạy Conda/AI worker: {self.process.errorString()}")
+        if self.process is None:
+            return
+        reason = f"QProcess error={error}: {self.process.errorString()} | executable={self.current_program}"
+        # FailedToStart doesn't reliably emit finished() on Windows.
+        if error == QProcess.ProcessError.FailedToStart:
+            self._fail_start(reason)
+        elif self.run_id is not None:
+            ai_runtime.append_log(self.run_id, reason, stream="ERROR")
+            self.status.setText(reason)
+
+    def show_selected_log(self):
+        rows = self.table.selectionModel().selectedRows()
+        if not rows or rows[0].row() >= len(self.rows):
+            return
+        run = self.rows[rows[0].row()]
+        path = ai_runtime.log_path(run["id"])
+        if path.exists():
+            self.log_view.setPlainText(
+                path.read_text(encoding="utf-8", errors="replace")[-50000:]
+            )
+        else:
+            self.log_view.setPlainText(
+                f"Chưa có log file cho run #{run['id']} (được tạo bằng bản cũ)."
+                f"\nTrạng thái: {run['status']}\nChi tiết: {run['error'] or '-'}"
+            )
+
+    def copy_log(self):
+        QApplication.clipboard().setText(self.log_view.toPlainText())
+        self.status.setText("Đã sao chép log. Xóa thông tin nhạy cảm trước khi chia sẻ.")
+
+    def show_diagnostics(self):
+        self.log_view.setPlainText(ai_runtime.diagnostic_summary())
+        self.status.setText("Đã hiển thị tình trạng môi trường Conda.")
+
 
     def finish(self, exit_code, exit_status):
         self.capture_output(False)
         self.capture_output(True)
         try:
-            if exit_code != 0:
+            if self.run_id is None:
+                return
+            ai_runtime.append_log(
+                self.run_id,
+                f"Worker finished: code={exit_code}; exit_status={exit_status}",
+            )
+            if exit_code != 0 or exit_status != QProcess.ExitStatus.NormalExit:
                 error = self.stderr.decode("utf-8", errors="replace")[-1600:]
                 if not error:
                     error = self.stdout.decode("utf-8", errors="replace")[-1600:]
@@ -291,10 +386,6 @@ class AIPage(QWidget):
             db.finish_ai_run(self.run_id, "failed", error=str(exc))
             self.status.setText(f"Không ghi được kết quả: {exc}")
         finally:
-            self.process.deleteLater()
-            self.process = None
-            self.run_id = None
-            for button in self.run_buttons:
-                button.setEnabled(True)
+            self._reset_process()
             self.refresh_runs()
             self.updated.emit()
