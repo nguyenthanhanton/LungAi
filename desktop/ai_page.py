@@ -24,6 +24,7 @@ class AIPage(QWidget):
         self.stdout = b""
         self.stderr = b""
         self.current_program = None
+        self.active_series_id = None
         layout = QVBoxLayout(self)
         title = QLabel("Phân tích AI — checkpoint thật")
         title.setStyleSheet("font-size: 23px; font-weight: bold;")
@@ -298,6 +299,7 @@ class AIPage(QWidget):
         else:
             return
         self.run_id = run
+        self.active_series_id = series_id
         ai_runtime.append_log(run, "Run created: model=" + kind + ", series_id=" + str(series_id))
         ai_runtime.append_log(run, "Target Conda environment: " + environment)
         try:
@@ -507,7 +509,7 @@ class AIPage(QWidget):
                 db.finish_ai_run(self.run_id, "completed", result=parsed)
                 self.status.setText("Đã chạy AI thật; xem kết quả trong bảng.")
                 if parsed.get("pipeline") and parsed.get("status") == "completed":
-                    series_id = self.series.currentData()
+                    series_id = self.active_series_id
                     QTimer.singleShot(
                         100, lambda sid=series_id, result=parsed:
                         self._open_pipeline_result(sid, result)
