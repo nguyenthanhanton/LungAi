@@ -72,9 +72,18 @@ def inspect(directory):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", required=True, help="Directory containing anonymized DICOM slices")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--input", help="Directory containing anonymized DICOM slices")
+    group.add_argument("--series-id", type=int, help="Existing CT series ID in local LungAI database")
     args = parser.parse_args()
-    result = inspect(args.input)
+    folder = args.input
+    if args.series_id is not None:
+        from desktop import db, dicom_store
+        record = next((x for x in db.list_ct_series() if x["id"] == args.series_id), None)
+        if record is None:
+            raise ValueError("Series ID not found in local LungAI database")
+        folder = str(dicom_store.stored_files(record)[0].parent)
+    result = inspect(folder)
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if not result["basic_geometry_pass"]:
         sys.exit(2)
