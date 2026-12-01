@@ -11,11 +11,30 @@ import sys
 from pathlib import Path
 
 import SimpleITK as sitk
+import pydicom
 
-def infer(input_dir, bundle_dir, output_dir):
+def infer(input_dir, bundle_dir, output_dir, prepare_only=False):
     files = sorted(Path(input_dir).glob("*.dcm"))
     if len(files) < 2:
         raise ValueError("MONAI cần thể tích CT có nhiều lát cắt DICOM.")
+    ordered = []
+    normal_reference = None
+    for path in files:
+        ds = pydicom.dcmread(str(path), stop_before_pixels=True)
+        if not hasattr(ds, "ImagePositionPatient") or not hasattr(ds, "ImageOrientationPatient"):
+            raise ValueError("Missing DICOM orientation or position")
+        o = [float(v) for v in ds.ImageOrientationPatient]
+        normal = (o[1]*o[5]-o[2]*o[4], o[2]*o[3]-o[0]*o[5], o[0]*o[4]-o[1]*o[3])
+        if normal_reference is None:
+            normal_reference = normal
+        elif max(abs(a-b) for a,b in zip(normal,normal_reference)) > 1e-5:
+            raise ValueError("Mixed DICOM orientations")
+        pos = [float(v) for v in ds.ImagePositionPatient]
+        ordered.append((sum(a*b for a,b in zip(pos,normal_reference)),path))
+    ordered.sort(key=lambda item: item[0])
+    if any(b[0] <= a[0] for a,b in zip(ordered, ordered[1:])):
+        raise ValueError("Duplicate/non-monotonic anatomical positions")
+    files = [item[1] for item in ordered]
     bundle = Path(bundle_dir).resolve()
     config = bundle / "configs" / "inference.json"
     weights = bundle / "models" / "model.pt"
@@ -43,6 +62,22 @@ def infer(input_dir, bundle_dir, output_dir):
     dataset_path.write_text(json.dumps({
         "validation": [{"image": mha_path.name}]
     }), encoding="utf-8")
+    if prepare_only:
+        import torch
+        config_obj = json.loads(config.read_text(encoding="utf-8"))
+        return {
+            "status": "prepared_no_inference",
+            "slice_count": len(files),
+            "volume_size_xyz": list(volume.GetSize()),
+            "spacing_mm_xyz": list(volume.GetSpacing()),
+            "mha_path": str(mha_path),
+            "datalist_path": str(dataset_path),
+            "checkpoint_bytes": weights.stat().st_size,
+            "torch_version": torch.__version__,
+            "cuda_available": torch.cuda.is_available(),
+            "bundle_device_setting": str(config_obj.get("device")),
+            "warning": "No inference run. Review memory and bundle configuration before proceeding."
+        }
     pred_dir = dest / "predictions"
     pred_dir.mkdir(exist_ok=True)
     pred_name = "detections.json"
@@ -105,8 +140,9 @@ def main():
     parser.add_argument("--input", required=True)
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--prepare-only", action="store_true")
     options = parser.parse_args()
-    print(json.dumps(infer(options.input, options.bundle, options.output),
+    print(json.dumps(infer(options.input, options.bundle, options.output, options.prepare_only),
                      ensure_ascii=False))
 
 if __name__ == "__main__":
