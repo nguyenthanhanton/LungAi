@@ -356,6 +356,14 @@ class AIPage(QWidget):
         else:
             self.stdout += chunk
         if chunk and self.run_id is not None:
+            if not is_error:
+                for line in self.stdout.decode("utf-8", errors="replace").splitlines():
+                    try:
+                        stage = json.loads(line)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(stage, dict) and "progress" in stage:
+                        self.status.setText("Phân tích toàn bộ: " + str(stage["progress"]))
             message = chunk.decode("utf-8", errors="replace")
             ai_runtime.append_log(
                 self.run_id, message, stream="STDERR" if is_error else "STDOUT"
