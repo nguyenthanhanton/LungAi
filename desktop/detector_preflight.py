@@ -18,6 +18,7 @@ def inspect_bundle(bundle):
                         "bytes": path.stat().st_size if path.is_file() else None}
                   for key, path in files.items()},
         "ready_for_trial": False,
+        "inference_verified": False,
         "notes": [],
     }
     if not all(path.is_file() for path in files.values()):
@@ -36,6 +37,9 @@ def inspect_bundle(bundle):
         import torch
         result["torch_version"] = torch.__version__
         result["cuda_available"] = torch.cuda.is_available()
+        result["execution_device"] = "cuda" if result["cuda_available"] else "cpu"
+        if not result["cuda_available"]:
+            result["notes"].append("PyTorch is CPU-only (or CUDA unavailable). MONAI 3D CPU inference may be extremely slow and memory-intensive; do not assume ready_for_trial means feasible inference.")
         if result["cuda_available"]:
             result["gpu"] = torch.cuda.get_device_name(0)
             vram = torch.cuda.get_device_properties(0).total_memory / 1024**3
@@ -55,6 +59,8 @@ def inspect_bundle(bundle):
         all(path.is_file() for path in files.values())
         and all(key in result for key in ("monai_version", "simpleitk_version", "torch_version", "config_fields"))
     )
+    result["notes"].append("ready_for_trial checks dependencies and files only; inference_verified remains false until a real CT run succeeds.")
+    result["notes"].append("ITK factory version mismatch warnings should be investigated before relying on DICOM spatial orientation.")
     result["notes"].append("Preflight is not proof of accurate coordinates, full inference, or clinical performance.")
     return result
 
