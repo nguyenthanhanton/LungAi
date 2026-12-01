@@ -1,0 +1,1 @@
+"""LungAI Windows Desktop prototype."""
