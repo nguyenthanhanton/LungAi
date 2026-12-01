@@ -127,3 +127,38 @@ bundle, Conda và các phụ thuộc tương thích đã sẵn sàng.
 
 Chạy riêng ba nhánh Sybil để so sánh; kết quả RED-CNN chỉ đáng tin nếu
 checkpoint, normalization và metadata đầu vào khớp đúng quá trình huấn luyện.
+
+## 7. Xem log lỗi và khắc phục trạng thái running bị treo
+
+Nếu màn hình Phân tích AI báo `Process failed to start` thì bộ điều phối
+không khởi động được Python worker: thường là chưa có môi trường
+`lungai-sybil` hoặc Windows không tìm thấy lệnh `conda` trong PATH.
+Đó **không phải** dự đoán của Sybil.
+
+Bản cập nhật mới chạy trực tiếp Python trong từng môi trường Conda,
+thêm Library/bin và Scripts vào PATH của worker, và ghi log UTF-8.
+
+- Mở Phân tích AI → **Kiểm tra môi trường Conda** để xem đường dẫn Python.
+- Chọn một lần chạy → **Xem log được chọn**, **Sao chép log**.
+- Log ghi tại `%LOCALAPPDATA%\LungAI\logs\ai_run_<ID>.log`.
+- Nếu một bản ghi *cũ* vẫn ở `running` nhưng tiến trình đã dừng, chọn nó và
+  dùng **Đánh dấu tác vụ treo** để chuyển sang `failed`, không xóa lịch sử.
+
+Kiểm tra thủ công bằng Anaconda Prompt:
+
+    conda env list
+    conda run -n lungai-sybil python -c "import sybil; print('Sybil OK')"
+    conda run -n lungai-redcnn python -c "import torch; print(torch.__version__)"
+    conda run -n lungai-detector python -c "import monai; print(monai.__version__)"
+
+Chỉ chạy lệnh tương ứng với môi trường bạn đã tạo. Nếu worker thiếu thư viện
+hoặc checkpoint, nội dung chi tiết sẽ xuất hiện trong log STDERR.
+
+**Riêng tư:** Log có thể bao gồm đường dẫn chứa thông tin cá nhân.
+Kiểm tra và ẩn danh trước khi chia sẻ; không đăng log lên repository Public.
+
+    cd /d D:\LungAi
+    git pull origin main
+    conda activate lungai-app
+    python -m unittest discover -s tests -v
+    python -m desktop.main
