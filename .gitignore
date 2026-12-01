@@ -1,0 +1,44 @@
+# Credentials and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Personal/medical records: never commit
+storage/
+data/
+dicom/
+patient_data/
+*.dcm
+*.dicom
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.safetensors
+models/checkpoints/
+
+# Python/Conda/build
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+.conda/
+*.egg-info/
+dist/
+build/
+*.spec
+
+# Editors/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
