@@ -4,43 +4,113 @@ import sys
 
 from PySide6.QtCore import Qt, QDate
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
+    QApplication, QCalendarWidget, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
     QMainWindow, QMessageBox, QPushButton, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTextEdit, QSpinBox, QVBoxLayout, QWidget,
 )
 from desktop import db
 
 WARNING = "BẢN NGHIÊN CỨU — KHÔNG NHẬP DỮ LIỆU BỆNH NHÂN THẬT"
 
 class PatientDialog(QDialog):
+    """Date mask, date-picker and structured smoking questionnaire."""
+
     def __init__(self, parent=None, patient=None):
         super().__init__(parent)
         self.setWindowTitle("Sửa hồ sơ" if patient else "Thêm bệnh nhân")
-        self.resize(460, 480)
+        self.resize(530, 640)
         layout = QFormLayout(self)
         self.fields = {}
-        for key, label in [
-            ("code", "Mã bệnh nhân *"), ("full_name", "Họ và tên *"),
-            ("birth_date", "Ngày sinh (YYYY-MM-DD)"), ("phone", "Điện thoại"),
-            ("smoking_history", "Tiền sử hút thuốc"),
-        ]:
+
+        for key, label in (
+            ("code", "Mã bệnh nhân *"),
+            ("full_name", "Họ và tên *"),
+            ("phone", "Điện thoại"),
+        ):
             widget = QLineEdit()
             widget.setText(str(patient[key] or "") if patient else "")
             layout.addRow(label, widget)
             self.fields[key] = widget
+
+        # Input mask automatically displays slashes during numeric input.
+        self.birth = QLineEdit()
+        self.birth.setInputMask("00/00/0000;_")
+        self.birth.setPlaceholderText("DD/MM/YYYY")
+        old_birth = str(patient["birth_date"] or "") if patient else ""
+        if old_birth:
+            parsed = QDate.fromString(old_birth, "yyyy-MM-dd")
+            if not parsed.isValid():
+                parsed = QDate.fromString(old_birth, "dd/MM/yyyy")
+            if parsed.isValid():
+                self.birth.setText(parsed.toString("dd/MM/yyyy"))
+        birth_row = QHBoxLayout()
+        birth_row.addWidget(self.birth, 1)
+        calendar_button = QPushButton("📅 Chọn ngày")
+        calendar_button.clicked.connect(self.pick_birth_date)
+        birth_row.addWidget(calendar_button)
+        layout.addRow("Ngày sinh (DD/MM/YYYY)", birth_row)
+
         sex = QComboBox()
         sex.addItems(["", "Nam", "Nữ", "Khác"])
         if patient:
             sex.setCurrentText(patient["sex"])
         layout.addRow("Giới tính", sex)
         self.fields["sex"] = sex
+
+        smoking = QComboBox()
+        smoking.addItems(["Chưa xác định", "Không bao giờ hút", "Đang hút", "Đã bỏ"])
+        previous_status = str(patient["smoking_status"] or "") if patient else ""
+        if previous_status and smoking.findText(previous_status) >= 0:
+            smoking.setCurrentText(previous_status)
+        layout.addRow("Tình trạng hút thuốc", smoking)
+        self.fields["smoking_status"] = smoking
+
+        years = QSpinBox()
+        years.setRange(0, 100)
+        years.setSpecialValueText("Chưa rõ")
+        years.setValue(int(patient["smoking_years"]) if patient and str(patient["smoking_years"] or "").isdigit() else 0)
+        layout.addRow("Thời gian đã hút (năm)", years)
+        self.fields["smoking_years"] = years
+
+        frequency = QComboBox()
+        frequency.addItems(["Chưa rõ", "Hằng ngày", "Thỉnh thoảng", "Hiếm khi"])
+        if patient and patient["smoking_frequency"]:
+            frequency.setCurrentText(patient["smoking_frequency"])
+        layout.addRow("Tần suất hút", frequency)
+        self.fields["smoking_frequency"] = frequency
+
+        cigarettes = QSpinBox()
+        cigarettes.setRange(0, 200)
+        cigarettes.setSpecialValueText("Chưa rõ")
+        cigarettes.setValue(int(patient["cigarettes_per_day"]) if patient and str(patient["cigarettes_per_day"] or "").isdigit() else 0)
+        layout.addRow("Số điếu/ngày (ước tính)", cigarettes)
+        self.fields["cigarettes_per_day"] = cigarettes
+
+        quit_years = QSpinBox()
+        quit_years.setRange(0, 100)
+        quit_years.setSpecialValueText("Chưa rõ")
+        quit_years.setValue(int(patient["years_since_quit"]) if patient and str(patient["years_since_quit"] or "").isdigit() else 0)
+        layout.addRow("Đã bỏ được (năm)", quit_years)
+        self.fields["years_since_quit"] = quit_years
+
+        # Existing free-text information is preserved, not discarded.
+        history = QLineEdit()
+        if patient:
+            history.setText(patient["smoking_history"] or "")
+        layout.addRow("Tiền sử hút thuốc (ghi chú cũ)", history)
+        self.fields["smoking_history"] = history
+
         notes = QTextEdit()
-        notes.setMaximumHeight(90)
+        notes.setMaximumHeight(80)
         if patient:
             notes.setPlainText(patient["notes"])
-        layout.addRow("Ghi chú", notes)
+        layout.addRow("Ghi chú khác", notes)
         self.fields["notes"] = notes
+
+        self.smoking_detail_widgets = [years, frequency, cigarettes, quit_years]
+        smoking.currentTextChanged.connect(self.update_smoking_fields)
+        self.update_smoking_fields(smoking.currentText())
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
         )
@@ -48,25 +118,66 @@ class PatientDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addRow(buttons)
 
+    def update_smoking_fields(self, status):
+        has_smoked = status in ("Đang hút", "Đã bỏ")
+        for widget in self.smoking_detail_widgets:
+            widget.setEnabled(has_smoked)
+        self.fields["years_since_quit"].setEnabled(status == "Đã bỏ")
+        if status == "Không bao giờ hút":
+            for key in ("smoking_years", "cigarettes_per_day", "years_since_quit"):
+                self.fields[key].setValue(0)
+            self.fields["smoking_frequency"].setCurrentIndex(0)
+
+    def pick_birth_date(self):
+        picker = QDialog(self)
+        picker.setWindowTitle("Chọn ngày sinh")
+        layout = QVBoxLayout(picker)
+        calendar = QCalendarWidget()
+        calendar.setGridVisible(True)
+        calendar.setMaximumDate(QDate.currentDate())
+        entered = QDate.fromString(self.birth.text(), "dd/MM/yyyy")
+        calendar.setSelectedDate(entered if entered.isValid() else QDate.currentDate().addYears(-30))
+        layout.addWidget(calendar)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(picker.accept)
+        buttons.rejected.connect(picker.reject)
+        layout.addWidget(buttons)
+        if picker.exec() == QDialog.DialogCode.Accepted:
+            self.birth.setText(calendar.selectedDate().toString("dd/MM/yyyy"))
+
     def values(self):
         result = {}
         for key, widget in self.fields.items():
             result[key] = (
                 widget.currentText() if isinstance(widget, QComboBox)
+                else (str(widget.value()) if widget.value() else "") if isinstance(widget, QSpinBox)
                 else widget.toPlainText() if isinstance(widget, QTextEdit)
                 else widget.text()
             )
+        date_text = self.birth.text().replace("_", "").strip()
+        birth = QDate.fromString(date_text, "dd/MM/yyyy")
+        result["birth_date"] = birth.toString("yyyy-MM-dd") if birth.isValid() else ""
+        status = result["smoking_status"]
+        if status not in ("Đang hút", "Đã bỏ"):
+            for field in ("smoking_years", "cigarettes_per_day", "years_since_quit"):
+                result[field] = ""
+            result["smoking_frequency"] = ""
+        elif status != "Đã bỏ":
+            result["years_since_quit"] = ""
         return result
 
     def accept(self):
-        values = self.values()
-        if not values["code"].strip() or not values["full_name"].strip():
+        if not self.fields["code"].text().strip() or not self.fields["full_name"].text().strip():
             QMessageBox.warning(self, "Thiếu thông tin", "Điền mã bệnh nhân và họ tên.")
             return
-        birth = values["birth_date"].strip()
-        if birth and QDate.fromString(birth, "yyyy-MM-dd").isValid() is False:
-            QMessageBox.warning(self, "Ngày sinh", "Sử dụng định dạng YYYY-MM-DD.")
-            return
+        date_text = self.birth.text().replace("_", "").strip()
+        if date_text:
+            birth = QDate.fromString(date_text, "dd/MM/yyyy")
+            if not birth.isValid() or birth > QDate.currentDate():
+                QMessageBox.warning(self, "Ngày sinh", "Nhập ngày hợp lệ theo DD/MM/YYYY và không được ở tương lai.")
+                return
         super().accept()
 
 class VisitDialog(QDialog):
@@ -149,7 +260,11 @@ class PatientPage(QWidget):
         row_to_select = None
         for i, record in enumerate(self.records):
             for j, field in enumerate(("code", "full_name", "birth_date", "sex", "phone")):
-                self.table.setItem(i, j, QTableWidgetItem(record[field] or ""))
+                value = record[field] or ""
+                if field == "birth_date" and value:
+                    parsed = QDate.fromString(value, "yyyy-MM-dd")
+                    value = parsed.toString("dd/MM/yyyy") if parsed.isValid() else value
+                self.table.setItem(i, j, QTableWidgetItem(value))
             if record["id"] == current:
                 row_to_select = i
         self.table.clearSelection()
