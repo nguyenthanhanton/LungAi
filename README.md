@@ -80,3 +80,30 @@ python -m desktop.main
 
 **Quan trọng:** Chưa có tài khoản và phân quyền bác sĩ, nhật ký kiểm toán, mã hóa dữ liệu hay sao lưu tự động; chỉ sử dụng dữ liệu giả/đã ẩn danh.
 
+
+## Giai đoạn mới: lưu và xem CT DICOM (prototype)
+
+Mục **Lịch sử chụp CT** có mã nguồn để:
+
+1. Chọn bệnh nhân trong danh sách hoặc bấm **Xem CT bệnh nhân** từ hồ sơ.
+2. Bấm **Nhập series CT từ thư mục**, xác nhận file đã được ẩn danh.
+3. Chọn một series khi có nhiều series trong thư mục.
+4. Tùy chọn liên kết CT với một lần khám đã lưu.
+5. Xem lại lịch sử CT; kéo thanh lát cắt và chỉnh window center / width.
+
+Kho DICOM: %LOCALAPPDATA%\LungAI\dicom_store
+Cơ sở dữ liệu: %LOCALAPPDATA%\LungAI\lungai.sqlite3
+
+File ảnh được sao chép vào kho nội bộ, file DICOM gốc không bị sửa. Khi chuyển máy phải sao lưu cả file SQLite và thư mục dicom_store. Chưa có mã hóa, sao lưu tự động hoặc kiểm soát truy cập; **chỉ nhập CT DICOM đã ẩn danh phục vụ nghiên cứu**.
+
+**Giới hạn hiện tại:** chỉ hỗ trợ classic single-frame CT (một file/một lát), chưa hỗ trợ Enhanced CT đa khung. DICOM nén có thể cần bộ giải mã bổ sung. Nhập thư mục lớn đang chạy đồng bộ, đôi khi giao diện có thể tạm không phản hồi. Chưa có 3D, ROI hay AI thật.
+
+### Chạy cập nhật
+
+    cd /d D:\LungAi
+    git pull origin main
+    conda activate lungai-app
+    python -m unittest discover -s tests -v
+    python -m desktop.main
+
+Test CT tạo ảnh DICOM tổng hợp; không dùng dữ liệu bệnh nhân.
