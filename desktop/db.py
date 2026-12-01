@@ -1,6 +1,7 @@
 """Local research database. Not approved for storing identifiable clinical data."""
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 
 def database_path():
@@ -9,11 +10,20 @@ def database_path():
     folder.mkdir(parents=True, exist_ok=True)
     return folder / "lungai.sqlite3"
 
+@contextmanager
 def connect():
+    """Commit or roll back a transaction, then always close the SQLite file.
+
+    sqlite3.Connection.__exit__ alone does not close the file on Windows.
+    """
     connection = sqlite3.connect(database_path(), timeout=10)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys=ON")
-    return connection
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
+        with connection:
+            yield connection
+    finally:
+        connection.close()
 
 def initialize():
     with connect() as db:
