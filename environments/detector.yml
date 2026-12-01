@@ -1,0 +1,17 @@
+name: lungai-detector
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - numpy
+  - simpleitk
+  - pip:
+      - pydicom>=3.0,<4
+      - huggingface_hub
+      - monai
+      - pytorch-ignite
+      - itk
+# Install compatible PyTorch in this environment separately after checking GPU:
+# https://pytorch.org/get-started/locally/
+# MONAI bundle release may require pinned MONAI/Torch versions; follow docs/README.md.
