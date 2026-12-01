@@ -2,10 +2,10 @@
 
 ## Trạng thái thực tế
 
-Phần mềm hiện có **cầu nối chạy** RED-CNN v1/v2, Sybil và cơ chế lưu AI runs
+Phần mềm hiện có **cầu nối chạy** RED-CNN v1/v2, Sybil, MONAI 3D thử nghiệm và cơ chế lưu AI runs
 theo CT trong SQLite. Chưa cài checkpoint trên máy người dùng; chưa kiểm thử
-suy luận với DICOM thật. Detector MONAI chưa nối đến bước suy luận 3D,
-vì bundle chính thức yêu cầu tiền xử lý spacing/orientation và cấu hình riêng.
+suy luận với DICOM thật. MONAI 3D mới là **worker thử nghiệm**, chưa được
+kiểm định tọa độ để overlay nốt lên CT.
 
 Không sử dụng dự đoán cho chẩn đoán hoặc quyết định lâm sàng.
 
@@ -15,6 +15,7 @@ Mở Anaconda Prompt trong D:\LungAi:
 
     conda env create -f environments/redcnn.yml
     conda env create -f environments/sybil.yml
+    conda env create -f environments/detector.yml
 
 Với môi trường RED-CNN, cài PyTorch phù hợp driver/GPU theo trang chính thức:
 https://pytorch.org/get-started/locally/
@@ -73,18 +74,34 @@ Mỗi lần chạy có bản ghi trạng thái queued/running/completed/failed/u
 Chỉ hiện nguy cơ 1–6 năm khi Sybil trả về đúng 6 xác suất.
 Sybil đánh giá nguy cơ theo bệnh nhân; KHÔNG xác định vị trí nốt.
 
-## 4. MONAI nodule detection — còn phải hoàn thiện
+## 4. MONAI nodule detector 3D (worker thử nghiệm)
 
 Bundle gốc: https://huggingface.co/MONAI/lung_nodule_ct_detection
 
-Có checkpoint và config inference 3D, nhưng **không được áp dụng trực tiếp
-lên DICOM 2D**. Cần tạo thể tích đúng hình học, xử lý spacing (bản LUNA16
-sử dụng 0.703125 x 0.703125 x 1.25 mm), orientation, đầu ra boxes theo
-tọa độ thế giới và chuyển ngược về lát DICOM. Hiện app hiển thị trạng thái
-chưa tích hợp detector để tránh trả kết quả nốt phổi sai tọa độ.
+Tạo môi trường `lungai-detector` và kiểm tra:
+ 
+    conda activate lungai-detector
+    python -c "import torch, monai, SimpleITK; print(torch.__version__, monai.__version__)"
 
-Đánh giá detector cần dữ liệu có nhãn (LIDC/LUNA16), không thể chứng minh
-độ chính xác chỉ từ một CT mẫu.
+Nếu chưa tải bundle, chạy script tải mã nguồn ở mục 5. Nếu bộ cài cần các
+phiên bản thư viện khác, hãy kiểm tra docs/README.md và metadata của bundle.
+
+Mặc định app tìm `external/monai_lung_nodule`; hoặc đặt:
+
+    set LUNGAI_MONAI_BUNDLE=D:\LungAi\external\monai_lung_nodule
+
+Worker chuyển CT DICOM (một file/một lát) thành 3D MHA với SimpleITK,
+sau đó gọi CLI MONAI bundle theo configs/inference.json (raw LUNA16 mode).
+Bundle trả predicted world boxes `cccwhd`, classes và confidence.
+
+**Cảnh báo:** pipeline này chưa kiểm thử trên Windows/GPU thực tế;
+phép chuyển DICOM→MHA và frame tọa độ thế giới chưa được kiểm định.
+Chỉ lưu boxes dạng thử nghiệm, **không vẽ lên CT hoặc diễn giải như
+kết luận nốt phổi**. Cần xác thực trên bộ LIDC/LUNA16 có nhãn và ánh xạ
+tọa độ hộp sang lát CT gốc trước khi bật overlay.
+
+Bundle dùng resampling tới khoảng 0.703125 x 0.703125 x 1.25 mm theo
+cấu hình MONAI; thực thi có thể yêu cầu GPU nhiều VRAM.
 
 ## 5. Tải mã nguồn các mô hình bằng script
 
@@ -100,7 +117,8 @@ Mở PowerShell trong dự án:
 Script clone RED-CNN và Sybil vào external/ và tải MONAI bundle vào
 external/monai_lung_nodule. Các thư mục external/, models/ đều được .gitignore.
 Script chỉ tải nguồn và bundle; KHÔNG cài môi trường PyTorch/Conda tự động,
-KHÔNG bảo đảm có trọng số RED-CNN v1/v2, và KHÔNG bật MONAI inference.
+KHÔNG bảo đảm có trọng số RED-CNN v1/v2. MONAI 3D chỉ có thể chạy khi
+bundle, Conda và các phụ thuộc tương thích đã sẵn sàng.
 
 ## 6. Kiểm thử trước khi dùng ảnh CT thật đã ẩn danh
 
