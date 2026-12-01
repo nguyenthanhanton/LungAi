@@ -13,8 +13,22 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(len(db.list_patients("TEST")), 1)
             db.save_patient({"code": "TEST001", "full_name": "Da cap nhat"}, patient_id)
             self.assertEqual(db.list_patients("TEST")[0]["full_name"], "Da cap nhat")
-            db.add_visit(patient_id, "2026-12-01", "Kiem tra", "Bac si mau", "")
+            doctor_id = db.save_doctor({
+                "code": "BS001", "full_name": "Bac si mau",
+                "specialty": "Ho hap", "phone": "0912345678",
+            })
+            db.add_visit(patient_id, "2026-12-01", "Kiem tra", doctor_id, "")
             self.assertEqual(len(db.visits_for(patient_id)), 1)
+            self.assertEqual(db.visits_for(patient_id)[0]["doctor_id"], doctor_id)
+            self.assertEqual(db.visits_for(patient_id)[0]["clinician"], "Bac si mau")
+            self.assertEqual(len(db.list_doctors(active_only=True)), 1)
+            with self.assertRaises(ValueError):
+                db.add_visit(patient_id, "2026-12-01", "Kiem tra", 999999, "")
+            from desktop.validators import normalize_vn_mobile
+            self.assertEqual(normalize_vn_mobile("+84912345678"), "0912345678")
+            self.assertEqual(normalize_vn_mobile("098 123 4567"), "0981234567")
+            with self.assertRaises(ValueError):
+                normalize_vn_mobile("123123123123")
             db.save_patient({
                 "code": "TEST001", "full_name": "Da cap nhat",
                 "birth_date": "1970-08-15", "smoking_status": "Đang hút",
