@@ -70,10 +70,17 @@ class AIPage(QWidget):
             button.clicked.connect(lambda _=False, kind=kind: self.start(kind))
             buttons.addWidget(button)
             self.run_buttons.append(button)
-        layout.addLayout(buttons)
+        self.manual_panel = QWidget()
+        self.manual_panel.setLayout(buttons)
+        self.manual_panel.hide()
+        toggle_manual = QPushButton("Tùy chọn nâng cao — chạy từng mô hình")
+        toggle_manual.setCheckable(True)
+        toggle_manual.toggled.connect(self.manual_panel.setVisible)
+        layout.addWidget(toggle_manual)
+        layout.addWidget(self.manual_panel)
         self.detector_status = QLabel(
             "MONAI Detector 3D: worker thử nghiệm từ bundle chính thức. "
-            "Tọa độ world box CHƯA được kiểm định; không vẽ overlay lên CT."
+            "Overlay thử nghiệm được đánh dấu CHƯA KIỂM ĐỊNH; không dùng lâm sàng."
         )
         self.detector_status.setWordWrap(True)
         layout.addWidget(self.detector_status)
