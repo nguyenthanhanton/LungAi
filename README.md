@@ -21,7 +21,18 @@ conda activate lungai-app
 python -m desktop.main
 ```
 
-Mã nguồn giao diện mẫu hiện chỉ là **khung ứng dụng**, chưa lưu hồ sơ bệnh nhân hoặc chạy AI. Không nhập dữ liệu định danh thật vào bản thử nghiệm.
+Hiện đã có **quản lý hồ sơ bệnh nhân và lịch sử lần khám** bằng SQLite cục bộ, nhưng **chưa có đăng nhập, phân quyền, mã hóa dữ liệu, kiểm toán, DICOM Viewer hoặc AI thật**. Không nhập dữ liệu định danh thật vào bản thử nghiệm.
+
+### Chạy cập nhật và thử hồ sơ mẫu
+
+```powershell
+git pull origin main
+conda activate lungai-app
+python -m unittest discover -s tests -v
+python -m desktop.main
+```
+
+Chọn **Hồ sơ bệnh nhân** → **+ Thêm bệnh nhân**; chọn bệnh nhân → **+ Thêm lần khám**. Dữ liệu lưu trong `%LOCALAPPDATA%\\LungAI\\lungai.sqlite3`, giữ lại khi đóng và mở ứng dụng. Muốn thử lại sạch, sao lưu và đổi tên file SQLite trước khi chạy. Đây là lưu trữ **không mã hóa**, chỉ dùng dữ liệu giả/ẩn danh.
 
 ## Các giai đoạn phát triển
 
