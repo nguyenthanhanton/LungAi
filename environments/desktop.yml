@@ -1,0 +1,15 @@
+name: lungai-app
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - numpy
+  - scipy
+  - pip:
+      - PySide6>=6.7,<7
+      - pydicom>=3.0,<4
+      - SimpleITK>=2.4,<3
+      - requests>=2.32,<3
+      - pyqtgraph>=0.13,<1
