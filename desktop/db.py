@@ -51,6 +51,14 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS idx_visits_patient ON visits(patient_id, visit_date);
         """)
+        # Safe additive migration for databases created by earlier LungAI versions.
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(patients)")}
+        for name in (
+            "smoking_status", "smoking_years", "smoking_frequency",
+            "cigarettes_per_day", "years_since_quit"
+        ):
+            if name not in columns:
+                db.execute(f"ALTER TABLE patients ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
 
 def list_patients(query=""):
     q = "%" + query.strip().replace("%", r"\%").replace("_", r"\_") + "%"
@@ -61,7 +69,7 @@ def list_patients(query=""):
         ).fetchall()
 
 def save_patient(info, patient_id=None):
-    fields = ("code", "full_name", "birth_date", "sex", "phone", "smoking_history", "notes")
+    fields = ("code", "full_name", "birth_date", "sex", "phone", "smoking_history", "notes", "smoking_status", "smoking_years", "smoking_frequency", "cigarettes_per_day", "years_since_quit")
     values = [str(info.get(k, "")).strip() for k in fields]
     if not values[0] or not values[1]:
         raise ValueError("Mã bệnh nhân và họ tên không được để trống.")
