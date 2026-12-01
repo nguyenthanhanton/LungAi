@@ -1,0 +1,49 @@
+# LungAI Desktop
+
+LungAI là dự án **ứng dụng Windows Desktop** phục vụ nghiên cứu phân tích CT phổi liều thấp (LDCT): quản lý hồ sơ bệnh nhân, xem DICOM, phát hiện nốt phổi và dự đoán nguy cơ ung thư phổi trong 1–6 năm.
+
+> **Trạng thái:** Khung phát triển ban đầu. Chưa tích hợp hoặc kiểm định mô hình AI thật. **Không sử dụng để chẩn đoán hoặc ra quyết định lâm sàng.**
+
+## Công nghệ
+
+- Desktop: Python + PySide6/Qt, quản lý môi trường qua Conda.
+- AI: RED-CNN v1/v2, Sybil và MONAI lung-nodule detector (tích hợp sau khi xác minh checkpoint và giấy phép).
+- Dữ liệu: PostgreSQL và kho DICOM riêng (thiết kế mục tiêu).
+- Phân phối: bộ cài Windows cho ứng dụng; Docker cho AI worker và cơ sở dữ liệu.
+
+## Chạy giao diện Desktop khởi đầu
+
+Cài [Miniconda](https://docs.conda.io/projects/miniconda/en/latest/), mở **Anaconda Prompt** trong thư mục dự án:
+
+```powershell
+conda env create -f environments/desktop.yml
+conda activate lungai-app
+python -m desktop.main
+```
+
+Mã nguồn giao diện mẫu hiện chỉ là **khung ứng dụng**, chưa lưu hồ sơ bệnh nhân hoặc chạy AI. Không nhập dữ liệu định danh thật vào bản thử nghiệm.
+
+## Các giai đoạn phát triển
+
+1. Xác minh checkpoint RED-CNN v1/v2, Sybil và MONAI; chạy từng mô hình trên CT đã ẩn danh.
+2. Xây pipeline DICOM, đối chứng CT gốc và ảnh RED-CNN; bảo toàn hình học ảnh.
+3. Thiết kế dữ liệu bệnh nhân, lần khám, CT, kết quả AI, báo cáo và nhật ký truy cập.
+4. Giao diện bác sĩ/bệnh nhân, phân quyền, trình xem CT và duyệt báo cáo.
+5. Kiểm thử độc lập, bảo mật, sao lưu; đóng gói EXE và Docker; phát hành trên GitHub/GHCR.
+
+## Bảo mật và quản lý mã nguồn
+
+- **Không commit** DICOM bệnh nhân, CSDL thật, `.env`, mật khẩu, token, logs hoặc checkpoint nhạy cảm.
+- Mỗi lần chạy mô hình phải lưu phiên bản code/checkpoint, đầu vào, cấu hình tiền xử lý và trạng thái.
+- Nguy cơ Sybil là **nguy cơ theo bệnh nhân**, không phải độ ác tính của từng nốt. Vị trí nốt do detector cung cấp và phải được bác sĩ kiểm tra.
+
+## Thư mục
+
+```text
+LungAi/
+  desktop/             # Qt Desktop (khung ban đầu)
+  environments/        # Conda environment definitions
+  docs/                # Đặc tả và kế hoạch
+  .gitignore
+  README.md
+```
