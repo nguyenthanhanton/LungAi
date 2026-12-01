@@ -114,7 +114,7 @@ Desktop UI now has an **AI Analysis** page connected to isolated Conda workers:
 - RED-CNN v1/v2: requires real, architecture-compatible checkpoints. Saves floating-point HU arrays and derived DICOM; never overwrites CT originals.
 - Sybil: uses the official Serie/Sybil.predict API on original CT or the derived RED v1/v2 branches. Shows only actual output if six probabilities are returned.
 - Every model run is stored in SQLite as queued / running / completed / failed / unavailable with checkpoint reference and error.
-- MONAI nodule detector is **not yet connected to inference**: it requires validated 3D DICOM geometry, bundle checkpoint, reorientation/resampling and mapping boxes back to original CT coordinates.
+- MONAI nodule detector has an **experimental official-bundle 3D inference worker**: converts DICOM to 3D MHA and stores predicted world boxes, but still requires validation of orientation/spacing and mapping boxes to original CT slices. Overlay is intentionally disabled.
 
 See [AI installation guide](docs/AI_SETUP_VI.md). AI code and setup have **not been validated on Windows with real checkpoints** yet. No risk score is fabricated if the model fails.
 
