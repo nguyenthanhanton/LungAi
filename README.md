@@ -119,3 +119,22 @@ Desktop UI now has an **AI Analysis** page connected to isolated Conda workers:
 See [AI installation guide](docs/AI_SETUP_VI.md). AI code and setup have **not been validated on Windows with real checkpoints** yet. No risk score is fabricated if the model fails.
 
 **Important:** this app is currently for anonymized research data only. Do not use for diagnosis. Do not commit patient data or checkpoint files to this public repository.
+
+## AI runtime diagnostics on Windows
+
+AI worker startup no longer depends on finding `conda` on the Qt process PATH.
+It locates `python.exe` inside the dedicated `lungai-redcnn`, `lungai-sybil`
+or `lungai-detector` Conda environment and launches that interpreter directly.
+
+Each run stores an append-only text log under
+`%LOCALAPPDATA%\LungAI\logs\ai_run_<ID>.log`.
+On the **Phân tích AI** page: select a run, click **Xem log được chọn**,
+**Sao chép log**, or **Kiểm tra môi trường Conda**.
+If the old app left a run `running` after the process failed to start,
+select it and click **Đánh dấu tác vụ treo**, but only after confirming
+the worker is not still running. Failures now update the database to `failed`.
+
+Use `conda env list` to verify the environment exists. See
+[AI Setup](docs/AI_SETUP_VI.md) for exact troubleshooting steps.
+
+Log paths can reveal information about local users/files: redact before sharing.
