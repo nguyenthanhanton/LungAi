@@ -85,3 +85,27 @@ chưa tích hợp detector để tránh trả kết quả nốt phổi sai tọa
 
 Đánh giá detector cần dữ liệu có nhãn (LIDC/LUNA16), không thể chứng minh
 độ chính xác chỉ từ một CT mẫu.
+
+## 5. Tải mã nguồn các mô hình bằng script
+
+Trước tiên cài Git và Hugging Face CLI (nếu tải MONAI):
+
+    conda activate lungai-app
+    python -m pip install 'huggingface_hub[cli]'
+
+Mở PowerShell trong dự án:
+
+    powershell -ExecutionPolicy Bypass -File scripts\01_download_models.ps1
+
+Script clone RED-CNN và Sybil vào external/ và tải MONAI bundle vào
+external/monai_lung_nodule. Các thư mục external/, models/ đều được .gitignore.
+Script chỉ tải nguồn và bundle; KHÔNG cài môi trường PyTorch/Conda tự động,
+KHÔNG bảo đảm có trọng số RED-CNN v1/v2, và KHÔNG bật MONAI inference.
+
+## 6. Kiểm thử trước khi dùng ảnh CT thật đã ẩn danh
+
+    python -m unittest discover -s tests -v
+    python -m desktop.main
+
+Chạy riêng ba nhánh Sybil để so sánh; kết quả RED-CNN chỉ đáng tin nếu
+checkpoint, normalization và metadata đầu vào khớp đúng quá trình huấn luyện.
