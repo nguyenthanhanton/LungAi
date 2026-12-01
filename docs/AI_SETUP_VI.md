@@ -162,3 +162,24 @@ Kiểm tra và ẩn danh trước khi chia sẻ; không đăng log lên reposito
     conda activate lungai-app
     python -m unittest discover -s tests -v
     python -m desktop.main
+
+## 8. Khắc phục log 01/12/2026: Sybil ModuleNotFoundError
+
+Ví dụ log `ModuleNotFoundError: No module named 'sybil'` có nghĩa là đã mở đúng
+Python trong `lungai-sybil` nhưng package Sybil chưa được cài vào môi trường đó.
+Đây không phải lỗi checkpoint, CT hoặc driver GPU.
+
+    conda activate lungai-sybil
+    python -m pip install --upgrade pip setuptools setuptools-scm wheel
+    python -m pip install "git+https://github.com/reginabarzilaygroup/Sybil.git"
+    python -c "from sybil import Serie, Sybil; print('Sybil OK')"
+    python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+
+Sau khi import thành công, chạy hồi quy theo README chính thức của Sybil
+(https://github.com/reginabarzilaygroup/Sybil). Việc import thành công
+KHÔNG chứng minh checkpoint đã tải hoặc suy luận đã đúng.
+
+Log `Chưa cấu hình checkpoint v1/v2` là vấn đề khác: RED-CNN chưa có
+state_dict phù hợp. Không tạo checkpoint ngẫu nhiên, không coi code GitHub
+là trọng số đã huấn luyện. Cần chỉ định LUNGAI_REDCNN_V1_CKPT và
+LUNGAI_REDCNN_V2_CKPT trỏ đến các file kiểm chứng được nguồn gốc.
