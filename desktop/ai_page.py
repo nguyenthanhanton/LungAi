@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Signal
+from PySide6.QtCore import QProcess, QProcessEnvironment, Signal, QTimer
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView,
@@ -45,8 +45,18 @@ class AIPage(QWidget):
         top.addWidget(reload_button)
         layout.addLayout(top)
 
+        main_actions = QHBoxLayout()
+        self.run_all_button = QPushButton("▶ PHÂN TÍCH TOÀN BỘ — 1 NÚT")
+        self.run_all_button.setStyleSheet("font-size: 16px; font-weight: bold; padding: 12px;")
+        self.run_all_button.clicked.connect(lambda: self.start("full_pipeline"))
+        main_actions.addWidget(self.run_all_button, 2)
+        self.show_pipeline_button = QPushButton("Xem ảnh + kết quả tổng hợp")
+        self.show_pipeline_button.clicked.connect(self.show_full_results)
+        main_actions.addWidget(self.show_pipeline_button, 1)
+        layout.addLayout(main_actions)
+
         buttons = QHBoxLayout()
-        self.run_buttons = []
+        self.run_buttons = [self.run_all_button]
         for label, kind in [
             ("RED-CNN v1", "redcnn_v1"),
             ("RED-CNN v2", "redcnn_v2"),
@@ -133,7 +143,9 @@ class AIPage(QWidget):
             if row["status"] == "completed":
                 try:
                     result = json.loads(row["result_json"])
-                    if "nodule_count" in result:
+                    if result.get("pipeline") and result.get("steps"):
+                        preview = "Tổng hợp: RED-CNN v1 + 2 Sybil + MONAI — xem ảnh và kết quả"
+                    elif "nodule_count" in result:
                         preview = (
                             f"{result['nodule_count']} vùng nghi ngờ (tọa độ 3D "
                             "CHƯA kiểm định; không dùng lâm sàng)"
@@ -172,7 +184,28 @@ class AIPage(QWidget):
             return
         folder = str(files[0].parent)
         run = None
-        if kind.startswith("redcnn"):
+        if kind == "full_pipeline":
+            checkpoint = os.environ.get("LUNGAI_REDCNN_V1_CKPT", "") or str(
+                Path(__file__).resolve().parent.parent / "external" /
+                "RED-CNN" / "save" / "REDCNN_100000iter.ckpt")
+            bundle = Path(os.environ.get(
+                "LUNGAI_MONAI_BUNDLE",
+                str(Path(__file__).resolve().parent.parent / "external" / "monai_lung_nodule")))
+            if not Path(checkpoint).is_file() or not (bundle / "models" / "model.pt").is_file() or not (
+                bundle / "configs" / "inference.json").is_file():
+                QMessageBox.warning(
+                    self, "Thiếu checkpoint",
+                    "Phân tích toàn bộ cần checkpoint RED-CNN v1 và bundle MONAI đã cài.")
+                return
+            run = db.create_ai_run(series_id, "Full-Pipeline", "v1", str(checkpoint))
+            output = dicom_store.storage_root().parent / "ai_outputs" / f"run_{run}"
+            args = ["-m", "desktop.full_pipeline_worker",
+                    "--input", folder, "--checkpoint", checkpoint,
+                    "--bundle", str(bundle), "--output", str(output),
+                    "--sybil-env", os.environ.get("LUNGAI_SYBIL_ENV", "lungai-sybil-clean"),
+                    "--detector-env", os.environ.get("LUNGAI_DETECTOR_ENV", "lungai-detector-clean")]
+            environment = "lungai-app"
+        elif kind.startswith("redcnn"):
             variant = kind[-2:]
             checkpoint = os.environ.get("LUNGAI_REDCNN_" + variant.upper() + "_CKPT", "")
             if not checkpoint and variant == "v1":
@@ -306,6 +339,7 @@ class AIPage(QWidget):
         db.finish_ai_run(run, "running")
         for button in self.run_buttons:
             button.setEnabled(False)
+        self.show_pipeline_button.setEnabled(False)
         self.status.setText(f"Đang chạy {kind} trong Conda {environment}...")
         self.process.start(self.current_program, args)
         self.refresh_runs()
@@ -345,6 +379,7 @@ class AIPage(QWidget):
         self.run_id = None
         for button in self.run_buttons:
             button.setEnabled(True)
+        self.show_pipeline_button.setEnabled(True)
 
     def process_error(self, error):
         if self.process is None:
@@ -356,6 +391,28 @@ class AIPage(QWidget):
         elif self.run_id is not None:
             ai_runtime.append_log(self.run_id, reason, stream="ERROR")
             self.status.setText(reason)
+
+    def _open_pipeline_result(self, series_id, result):
+        from desktop.pipeline_viewer import ComparisonDialog
+        try:
+            dialog = ComparisonDialog(series_id, result, self)
+            dialog.exec()
+        except Exception as exc:
+            QMessageBox.warning(self, "Không thể hiển thị kết quả", str(exc))
+
+    def show_full_results(self):
+        series_id = self.series.currentData()
+        if series_id is None:
+            return
+        completed = next((
+            row for row in db.list_ai_runs(series_id)
+            if row["model"] == "Full-Pipeline" and row["status"] == "completed"
+        ), None)
+        if completed is None:
+            QMessageBox.information(self, "Chưa có kết quả tổng hợp",
+                                    "Bấm PHÂN TÍCH TOÀN BỘ để tạo kết quả trước.")
+            return
+        self._open_pipeline_result(series_id, json.loads(completed["result_json"]))
 
     def show_selected_log(self):
         rows = self.table.selectionModel().selectedRows()
@@ -441,6 +498,12 @@ class AIPage(QWidget):
                     raise ValueError("Worker không trả về JSON kết quả.")
                 db.finish_ai_run(self.run_id, "completed", result=parsed)
                 self.status.setText("Đã chạy AI thật; xem kết quả trong bảng.")
+                if parsed.get("pipeline") and parsed.get("status") == "completed":
+                    series_id = self.series.currentData()
+                    QTimer.singleShot(
+                        100, lambda sid=series_id, result=parsed:
+                        self._open_pipeline_result(sid, result)
+                    )
         except Exception as exc:
             db.finish_ai_run(self.run_id, "failed", error=str(exc))
             self.status.setText(f"Không ghi được kết quả: {exc}")
