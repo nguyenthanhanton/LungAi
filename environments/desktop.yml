@@ -8,7 +8,8 @@ dependencies:
   - numpy
   - scipy
   - pip:
-      - PySide6>=6.7,<7
+      # Pin tested older Qt line as a Windows DLL compatibility workaround.
+      - PySide6==6.8.3
       - pydicom>=3.0,<4
       - SimpleITK>=2.4,<3
       - requests>=2.32,<3
