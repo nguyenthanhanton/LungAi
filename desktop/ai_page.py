@@ -47,6 +47,8 @@ class AIPage(QWidget):
             ("RED-CNN v1", "redcnn_v1"),
             ("RED-CNN v2", "redcnn_v2"),
             ("Sybil — CT gốc", "sybil"),
+            ("Sybil — RED v1", "sybil_v1"),
+            ("Sybil — RED v2", "sybil_v2"),
         ]:
             button = QPushButton(label)
             button.clicked.connect(lambda _=False, kind=kind: self.start(kind))
@@ -152,8 +154,31 @@ class AIPage(QWidget):
                 "--variant", variant,
             ]
             environment = "lungai-redcnn"
-        elif kind == "sybil":
-            run = db.create_ai_run(series_id, "Sybil", "sybil_ensemble")
+        elif kind.startswith("sybil"):
+            branch = "original" if kind == "sybil" else kind.replace("sybil_", "")
+            if branch != "original":
+                candidates = db.list_ai_runs(series_id)
+                completed = next((
+                    item for item in candidates
+                    if item["model"] == "RED-CNN"
+                    and item["variant"] == branch
+                    and item["status"] == "completed"
+                ), None)
+                if completed is None:
+                    QMessageBox.warning(
+                        self, "Chưa có RED-CNN",
+                        f"Cần chạy RED-CNN {branch} thành công trước.",
+                    )
+                    return
+                try:
+                    result = json.loads(completed["result_json"])
+                    folder = result["derived_dicom_directory"]
+                    if len(list(Path(folder).glob("*.dcm"))) != record["slice_count"]:
+                        raise ValueError("Thiếu DICOM đã khử nhiễu.")
+                except (ValueError, KeyError, TypeError) as exc:
+                    QMessageBox.warning(self, "DICOM RED-CNN không hợp lệ", str(exc))
+                    return
+            run = db.create_ai_run(series_id, "Sybil", branch)
             args = ["-m", "desktop.sybil_worker", "--input", folder]
             environment = "lungai-sybil"
         else:
