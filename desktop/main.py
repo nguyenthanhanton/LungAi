@@ -20,6 +20,7 @@ class PatientDialog(QDialog):
     def __init__(self, parent=None, patient=None):
         super().__init__(parent)
         self.setWindowTitle("Sửa hồ sơ" if patient else "Thêm bệnh nhân")
+        self._legacy_smoking_history = patient["smoking_history"] if patient else ""
         self.resize(530, 640)
         layout = QFormLayout(self)
         self.fields = {}
@@ -157,6 +158,7 @@ class PatientDialog(QDialog):
         birth = QDate.fromString(date_text, "dd/MM/yyyy")
         result["birth_date"] = birth.toString("yyyy-MM-dd") if birth.isValid() else ""
         result["phone"] = normalize_vn_mobile(result["phone"])
+        result["smoking_history"] = self._legacy_smoking_history
         status = result["smoking_status"]
         if status not in ("Đang hút", "Đã bỏ"):
             for field in ("smoking_years", "cigarettes_per_day", "years_since_quit"):
