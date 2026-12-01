@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pydicom
+from pydicom.uid import generate_uid, ExplicitVRLittleEndian
 
 def architecture(torch):
     nn = torch.nn
@@ -68,6 +69,9 @@ def infer(files, checkpoint, output_dir, variant, norm_min=-1024, norm_max=3072)
     result_dir.mkdir(parents=True, exist_ok=True)
     device = next(model.parameters()).device
     records = []
+    derived_dir = result_dir / "derived_dicom"
+    derived_dir.mkdir(exist_ok=True)
+    derived_series_uid = generate_uid()
     with torch.inference_mode():
         for index, path in enumerate(files):
             ds = pydicom.dcmread(str(path))
@@ -81,6 +85,30 @@ def infer(files, checkpoint, output_dir, variant, norm_min=-1024, norm_max=3072)
             denoised_hu = (y * (norm_max - norm_min) + norm_min).astype(np.float32)
             filename = f"{index:05d}.npy"
             np.save(result_dir / filename, denoised_hu)
+            # Preserve geometry for downstream Sybil; generate derived image UIDs.
+            derived = ds.copy()
+            derived.PixelData = np.rint(np.clip(
+                denoised_hu, -32768, 32767
+            )).astype("<i2").tobytes()
+            derived.BitsAllocated = 16
+            derived.BitsStored = 16
+            derived.HighBit = 15
+            derived.PixelRepresentation = 1
+            derived.RescaleSlope = 1
+            derived.RescaleIntercept = 0
+            derived.PhotometricInterpretation = "MONOCHROME2"
+            derived.SeriesInstanceUID = derived_series_uid
+            derived.SOPInstanceUID = generate_uid()
+            derived.ImageType = ["DERIVED", "SECONDARY", "LUNGAI_REDCNN"]
+            derived.SeriesDescription = f"LungAI RED-CNN {variant} research derived"
+            derived.DerivationDescription = "Experimental RED-CNN processing; not for clinical use"
+            if getattr(derived, "file_meta", None) is not None:
+                derived.file_meta.MediaStorageSOPInstanceUID = derived.SOPInstanceUID
+                derived.file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+            derived.save_as(
+                str(derived_dir / f"{index:05d}.dcm"),
+                enforce_file_format=True,
+            )
             records.append(filename)
     sha = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
     return {
@@ -90,6 +118,7 @@ def infer(files, checkpoint, output_dir, variant, norm_min=-1024, norm_max=3072)
         "normalization_hu": [norm_min, norm_max],
         "slice_count": len(records),
         "output_directory": str(result_dir),
+        "derived_dicom_directory": str(derived_dir),
         "format": "float32 HU arrays (not derived DICOM)",
     }
 
