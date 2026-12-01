@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextEdit, QSpinBox, QVBoxLayout, QWidget,
 )
 from desktop import db
+from desktop.validators import normalize_vn_mobile
 
 WARNING = "BẢN NGHIÊN CỨU — KHÔNG NHẬP DỮ LIỆU BỆNH NHÂN THẬT"
 
@@ -94,13 +95,7 @@ class PatientDialog(QDialog):
         layout.addRow("Đã bỏ được (năm)", quit_years)
         self.fields["years_since_quit"] = quit_years
 
-        # Existing free-text information is preserved, not discarded.
-        history = QLineEdit()
-        if patient:
-            history.setText(patient["smoking_history"] or "")
-        layout.addRow("Tiền sử hút thuốc (ghi chú cũ)", history)
-        self.fields["smoking_history"] = history
-
+        # Keep legacy smoking_history in the database; do not show the obsolete field.
         notes = QTextEdit()
         notes.setMaximumHeight(80)
         if patient:
@@ -161,6 +156,7 @@ class PatientDialog(QDialog):
             date_text = ""
         birth = QDate.fromString(date_text, "dd/MM/yyyy")
         result["birth_date"] = birth.toString("yyyy-MM-dd") if birth.isValid() else ""
+        result["phone"] = normalize_vn_mobile(result["phone"])
         status = result["smoking_status"]
         if status not in ("Đang hút", "Đã bỏ"):
             for field in ("smoking_years", "cigarettes_per_day", "years_since_quit"):
@@ -182,6 +178,12 @@ class PatientDialog(QDialog):
             if not birth.isValid() or birth > QDate.currentDate():
                 QMessageBox.warning(self, "Ngày sinh", "Nhập ngày hợp lệ theo DD/MM/YYYY và không được ở tương lai.")
                 return
+        try:
+            normalized = normalize_vn_mobile(self.fields["phone"].text())
+        except ValueError as exc:
+            QMessageBox.warning(self, "Số điện thoại", str(exc))
+            return
+        self.fields["phone"].setText(normalized)
         super().accept()
 
 class VisitDialog(QDialog):
@@ -190,16 +192,22 @@ class VisitDialog(QDialog):
         self.setWindowTitle("Thêm lần khám")
         layout = QFormLayout(self)
         self.date = QDateEdit()
-        self.date.setDisplayFormat("yyyy-MM-dd")
+        self.date.setDisplayFormat("dd/MM/yyyy")
         self.date.setCalendarPopup(True)
         self.date.setDate(QDate.currentDate())
         self.reason = QLineEdit()
-        self.clinician = QLineEdit()
+        self.clinician = QComboBox()
+        self.clinician.addItem("— Chọn bác sĩ từ danh mục —", None)
+        for doctor in db.list_doctors(active_only=True):
+            self.clinician.addItem(
+                f"{doctor['full_name']} ({doctor['code']}) — {doctor['specialty']}",
+                doctor["id"],
+            )
         self.notes = QTextEdit()
         self.notes.setMaximumHeight(90)
         for title, widget in [
             ("Ngày khám", self.date), ("Lý do khám", self.reason),
-            ("Bác sĩ", self.clinician), ("Ghi chú", self.notes),
+            ("Bác sĩ phụ trách *", self.clinician), ("Ghi chú", self.notes),
         ]:
             layout.addRow(title, widget)
         buttons = QDialogButtonBox(
@@ -208,6 +216,129 @@ class VisitDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addRow(buttons)
+
+    def accept(self):
+        if self.clinician.currentData() is None:
+            QMessageBox.warning(
+                self, "Chưa chọn bác sĩ",
+                "Thêm bác sĩ ở mục Danh mục bác sĩ, sau đó chọn bác sĩ phụ trách.",
+            )
+            return
+        super().accept()
+
+
+class DoctorDialog(QDialog):
+    def __init__(self, parent=None, doctor=None):
+        super().__init__(parent)
+        self.setWindowTitle("Sửa thông tin bác sĩ" if doctor else "Thêm bác sĩ")
+        layout = QFormLayout(self)
+        self.code = QLineEdit(doctor["code"] if doctor else "")
+        self.name = QLineEdit(doctor["full_name"] if doctor else "")
+        self.specialty = QLineEdit(doctor["specialty"] if doctor else "")
+        self.phone = QLineEdit(doctor["phone"] if doctor else "")
+        self.active = QComboBox()
+        self.active.addItems(["Đang làm việc", "Ngừng hoạt động"])
+        if doctor and doctor["active"] == 0:
+            self.active.setCurrentIndex(1)
+        for label, widget in [
+            ("Mã bác sĩ *", self.code), ("Họ và tên *", self.name),
+            ("Chuyên khoa", self.specialty), ("Điện thoại", self.phone),
+            ("Trạng thái", self.active),
+        ]:
+            layout.addRow(label, widget)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addRow(buttons)
+
+    def accept(self):
+        if not self.code.text().strip() or not self.name.text().strip():
+            QMessageBox.warning(self, "Thiếu thông tin", "Điền mã và họ tên bác sĩ.")
+            return
+        try:
+            self.phone.setText(normalize_vn_mobile(self.phone.text()))
+        except ValueError as exc:
+            QMessageBox.warning(self, "Số điện thoại bác sĩ", str(exc))
+            return
+        super().accept()
+
+    def values(self):
+        return {
+            "code": self.code.text(),
+            "full_name": self.name.text(),
+            "specialty": self.specialty.text(),
+            "phone": self.phone.text(),
+            "active": self.active.currentIndex() == 0,
+        }
+
+
+class DoctorPage(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.records = []
+        layout = QVBoxLayout(self)
+        title = QLabel("Danh mục bác sĩ")
+        title.setStyleSheet("font-size: 24px; font-weight: 600;")
+        layout.addWidget(title)
+        layout.addWidget(QLabel(WARNING))
+        buttons = QHBoxLayout()
+        create = QPushButton("+ Thêm bác sĩ")
+        create.clicked.connect(self.create_doctor)
+        edit = QPushButton("Sửa bác sĩ")
+        edit.clicked.connect(self.edit_doctor)
+        buttons.addWidget(create)
+        buttons.addWidget(edit)
+        buttons.addStretch()
+        layout.addLayout(buttons)
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(
+            ["Mã bác sĩ", "Họ và tên", "Chuyên khoa", "Điện thoại", "Trạng thái"]
+        )
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        layout.addWidget(self.table)
+        self.refresh()
+
+    def refresh(self):
+        self.records = db.list_doctors()
+        self.table.setRowCount(len(self.records))
+        for i, doctor in enumerate(self.records):
+            values = [
+                doctor["code"], doctor["full_name"], doctor["specialty"],
+                doctor["phone"], "Đang làm việc" if doctor["active"] else "Ngừng hoạt động",
+            ]
+            for j, value in enumerate(values):
+                self.table.setItem(i, j, QTableWidgetItem(str(value or "")))
+
+    def selected_doctor(self):
+        rows = self.table.selectionModel().selectedRows()
+        return self.records[rows[0].row()] if rows else None
+
+    def create_doctor(self):
+        dialog = DoctorDialog(self)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                db.save_doctor(dialog.values())
+                self.refresh()
+            except sqlite3.IntegrityError:
+                QMessageBox.warning(self, "Trùng mã", "Mã bác sĩ đã tồn tại.")
+
+    def edit_doctor(self):
+        doctor = self.selected_doctor()
+        if doctor is None:
+            QMessageBox.information(self, "Chọn bác sĩ", "Hãy chọn bác sĩ muốn sửa.")
+            return
+        dialog = DoctorDialog(self, doctor)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            try:
+                db.save_doctor(dialog.values(), doctor["id"])
+                self.refresh()
+            except sqlite3.IntegrityError:
+                QMessageBox.warning(self, "Trùng mã", "Mã bác sĩ đã tồn tại.")
+
 
 class PatientPage(QWidget):
     def __init__(self):
@@ -272,6 +403,8 @@ class PatientPage(QWidget):
             if record["id"] == current:
                 row_to_select = i
         self.table.clearSelection()
+        if row_to_select is None and self.records:
+            row_to_select = 0
         if row_to_select is not None:
             self.table.selectRow(row_to_select)
         self.table.blockSignals(False)
@@ -295,7 +428,7 @@ class PatientPage(QWidget):
             f"Tần suất: {patient['smoking_frequency'] or 'Chưa rõ'}; "
             f"Số điếu/ngày: {patient['cigarettes_per_day'] or 'Chưa rõ'}; "
             f"Đã bỏ: {patient['years_since_quit'] or 'Chưa rõ'} năm\n"
-            f"Thông tin hút thuốc trước đây: {patient['smoking_history'] or 'Chưa ghi'}\n"
+
             f"Ghi chú: {patient['notes'] or 'Chưa ghi'}"
         )
         visits = db.visits_for(patient["id"])
@@ -336,7 +469,7 @@ class PatientPage(QWidget):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             db.add_visit(
                 patient["id"], dialog.date.date().toString("yyyy-MM-dd"),
-                dialog.reason.text(), dialog.clinician.text(), dialog.notes.toPlainText(),
+                dialog.reason.text(), dialog.clinician.currentData(), dialog.notes.toPlainText(),
             )
             self.selection_changed()
 
@@ -354,6 +487,7 @@ class MainWindow(QMainWindow):
         pages = [
             ("Tổng quan", None, "LungAI Desktop — hệ thống nghiên cứu"),
             ("Hồ sơ bệnh nhân", PatientPage(), ""),
+            ("Danh mục bác sĩ", DoctorPage(), ""),
             ("Lịch sử chụp CT", None, "DICOM Viewer: chưa triển khai"),
             ("Phân tích AI", None, "RED-CNN / Detector / Sybil: chưa có checkpoint"),
             ("Báo cáo", None, "Báo cáo bác sĩ: chưa triển khai"),
