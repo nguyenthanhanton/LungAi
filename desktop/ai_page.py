@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QProcess, Signal
+from PySide6.QtCore import QProcess, QProcessEnvironment, Signal
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView,
@@ -118,6 +118,7 @@ class AIPage(QWidget):
 
     def refresh_runs(self, *_):
         self.table.setRowCount(0)
+        self.rows = []
         series_id = self.series.currentData()
         if series_id is None:
             return
@@ -263,6 +264,22 @@ class AIPage(QWidget):
         self.stdout = b""
         self.stderr = b""
         self.process = QProcess(self)
+        proc_env = QProcessEnvironment.systemEnvironment()
+        env_path = Path(self.current_program).parent
+        env_root = env_path if sys.platform == "win32" else env_path.parent
+        if sys.platform == "win32":
+            extra_paths = [
+                env_root, env_root / "Scripts", env_root / "Library" / "bin",
+            ]
+        else:
+            extra_paths = [env_root / "bin"]
+        proc_env.insert(
+            "PATH",
+            os.pathsep.join(str(p) for p in extra_paths)
+            + os.pathsep + proc_env.value("PATH"),
+        )
+        proc_env.insert("CONDA_PREFIX", str(env_root))
+        self.process.setProcessEnvironment(proc_env)
         self.process.setWorkingDirectory(str(Path(__file__).resolve().parent.parent))
         self.process.readyReadStandardOutput.connect(
             lambda: self.capture_output(False)
