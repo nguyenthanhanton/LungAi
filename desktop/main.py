@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 from desktop import db
 from desktop.ct_page import CtPage
+from desktop.ai_page import AIPage
 from desktop.validators import normalize_vn_mobile
 
 WARNING = "BẢN NGHIÊN CỨU — KHÔNG NHẬP DỮ LIỆU BỆNH NHÂN THẬT"
@@ -501,12 +502,13 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.patient_page = PatientPage()
         self.ct_page = CtPage()
+        self.ai_page = AIPage()
         pages = [
             ("Tổng quan", None, "LungAI Desktop — hệ thống nghiên cứu"),
             ("Hồ sơ bệnh nhân", self.patient_page, ""),
             ("Danh mục bác sĩ", DoctorPage(), ""),
             ("Lịch sử chụp CT", self.ct_page, ""),
-            ("Phân tích AI", None, "RED-CNN / Detector / Sybil: chưa có checkpoint"),
+            ("Phân tích AI", self.ai_page, ""),
             ("Báo cáo", None, "Báo cáo bác sĩ: chưa triển khai"),
             ("Cài đặt", None, f"Dữ liệu nghiên cứu cục bộ: {db.database_path()}"),
         ]
@@ -540,6 +542,8 @@ class MainWindow(QMainWindow):
         page = self.pages.widget(index)
         if isinstance(page, CtPage):
             page.reload_patients()
+        if isinstance(page, AIPage):
+            page.reload()
 
 def main():
     db.initialize()
