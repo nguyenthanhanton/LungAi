@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextEdit, QSpinBox, QVBoxLayout, QWidget,
 )
 from desktop import db
+from desktop.ct_page import CtPage
 from desktop.validators import normalize_vn_mobile
 
 WARNING = "BẢN NGHIÊN CỨU — KHÔNG NHẬP DỮ LIỆU BỆNH NHÂN THẬT"
@@ -490,7 +491,7 @@ class MainWindow(QMainWindow):
             ("Tổng quan", None, "LungAI Desktop — hệ thống nghiên cứu"),
             ("Hồ sơ bệnh nhân", PatientPage(), ""),
             ("Danh mục bác sĩ", DoctorPage(), ""),
-            ("Lịch sử chụp CT", None, "DICOM Viewer: chưa triển khai"),
+            ("Lịch sử chụp CT", CtPage(), ""),
             ("Phân tích AI", None, "RED-CNN / Detector / Sybil: chưa có checkpoint"),
             ("Báo cáo", None, "Báo cáo bác sĩ: chưa triển khai"),
             ("Cài đặt", None, f"Dữ liệu nghiên cứu cục bộ: {db.database_path()}"),
@@ -510,7 +511,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.nav)
         layout.addWidget(self.pages, 1)
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.nav.currentRowChanged.connect(self.on_page_changed)
         self.nav.setCurrentRow(1)
+
+    def on_page_changed(self, index):
+        page = self.pages.widget(index)
+        if isinstance(page, CtPage):
+            page.reload_patients()
 
 def main():
     db.initialize()
