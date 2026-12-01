@@ -289,13 +289,13 @@ class PatientPage(QWidget):
             self.details.setText("Chọn một bệnh nhân để xem hồ sơ và lịch sử khám.")
             return
         self.details.setText(
-            f"Mã: {patient['code']}    Tên: {patient['full_name']}\\n"
+            f"Mã: {patient['code']}    Tên: {patient['full_name']}\n"
             f"Hút thuốc: {patient['smoking_status'] or 'Chưa xác định'}; "
             f"Thời gian hút: {patient['smoking_years'] or 'Chưa rõ'} năm; "
             f"Tần suất: {patient['smoking_frequency'] or 'Chưa rõ'}; "
             f"Số điếu/ngày: {patient['cigarettes_per_day'] or 'Chưa rõ'}; "
-            f"Đã bỏ: {patient['years_since_quit'] or 'Chưa rõ'} năm\\n"
-            f"Thông tin hút thuốc trước đây: {patient['smoking_history'] or 'Chưa ghi'}\\n"
+            f"Đã bỏ: {patient['years_since_quit'] or 'Chưa rõ'} năm\n"
+            f"Thông tin hút thuốc trước đây: {patient['smoking_history'] or 'Chưa ghi'}\n"
             f"Ghi chú: {patient['notes'] or 'Chưa ghi'}"
         )
         visits = db.visits_for(patient["id"])
