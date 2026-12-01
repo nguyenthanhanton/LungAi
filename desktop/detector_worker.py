@@ -109,6 +109,8 @@ def infer(input_dir, bundle_dir, output_dir, prepare_only=False, low_memory=Fals
         command, cwd=str(bundle), text=True, capture_output=True,
         timeout=60 * 60, check=False,
     )
+    (dest / "monai_stdout.log").write_text(result.stdout or "", encoding="utf-8", errors="replace")
+    (dest / "monai_stderr.log").write_text(result.stderr or "", encoding="utf-8", errors="replace")
     if result.returncode != 0:
         raise RuntimeError(
             "MONAI bundle inference failed: " +
