@@ -62,6 +62,22 @@ def initialize():
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         """)
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS ct_series (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            patient_id INTEGER NOT NULL REFERENCES patients(id) ON DELETE RESTRICT,
+            visit_id INTEGER REFERENCES visits(id) ON DELETE SET NULL,
+            study_uid TEXT NOT NULL,
+            series_uid TEXT NOT NULL,
+            study_date TEXT NOT NULL DEFAULT '',
+            description TEXT NOT NULL DEFAULT '',
+            slice_count INTEGER NOT NULL CHECK(slice_count>0),
+            storage_key TEXT NOT NULL UNIQUE,
+            imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+            UNIQUE(patient_id, series_uid)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ct_series_patient ON ct_series(patient_id, imported_at);
+        """)
         visit_columns = {row["name"] for row in db.execute("PRAGMA table_info(visits)")}
         if "doctor_id" not in visit_columns:
             db.execute("ALTER TABLE visits ADD COLUMN doctor_id INTEGER REFERENCES doctors(id)")
@@ -146,3 +162,49 @@ def save_doctor(info, doctor_id=None):
             (*values, active, doctor_id),
         )
         return doctor_id
+
+def patient_visits(patient_id):
+    return visits_for(patient_id)
+
+def get_patient(patient_id):
+    with connect() as connection:
+        return connection.execute("SELECT * FROM patients WHERE id=?", (patient_id,)).fetchone()
+
+def list_ct_series(patient_id=None):
+    sql = """SELECT s.*, p.code AS patient_code, p.full_name AS patient_name
+             FROM ct_series AS s JOIN patients AS p ON p.id=s.patient_id"""
+    params = []
+    if patient_id is not None:
+        sql += " WHERE s.patient_id=?"
+        params.append(patient_id)
+    sql += " ORDER BY s.imported_at DESC, s.id DESC"
+    with connect() as connection:
+        return connection.execute(sql, params).fetchall()
+
+def add_ct_series(patient_id, visit_id, meta, storage_key):
+    """Persist a locally copied and confirmed anonymized CT series."""
+    with connect() as connection:
+        patient = connection.execute(
+            "SELECT id FROM patients WHERE id=?", (patient_id,)
+        ).fetchone()
+        if not patient:
+            raise ValueError("Không tìm thấy hồ sơ bệnh nhân.")
+        if visit_id is not None:
+            visit = connection.execute(
+                "SELECT id FROM visits WHERE id=? AND patient_id=?",
+                (visit_id, patient_id),
+            ).fetchone()
+            if not visit:
+                raise ValueError("Lần khám không thuộc bệnh nhân được chọn.")
+        cursor = connection.execute(
+            """INSERT INTO ct_series
+               (patient_id,visit_id,study_uid,series_uid,study_date,description,
+                slice_count,storage_key)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (
+                patient_id, visit_id, meta["study_uid"], meta["series_uid"],
+                meta.get("study_date", ""), meta.get("description", ""),
+                meta["slice_count"], storage_key,
+            ),
+        )
+        return cursor.lastrowid
