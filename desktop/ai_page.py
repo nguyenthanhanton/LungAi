@@ -49,6 +49,7 @@ class AIPage(QWidget):
             ("Sybil — CT gốc", "sybil"),
             ("Sybil — RED v1", "sybil_v1"),
             ("Sybil — RED v2", "sybil_v2"),
+            ("MONAI Detector 3D (thử nghiệm)", "detector"),
         ]:
             button = QPushButton(label)
             button.clicked.connect(lambda _=False, kind=kind: self.start(kind))
@@ -56,8 +57,8 @@ class AIPage(QWidget):
             self.run_buttons.append(button)
         layout.addLayout(buttons)
         self.detector_status = QLabel(
-            "MONAI nodule detector: chưa kết nối suy luận 3D. "
-            "Cần bước chuẩn hóa spacing/định hướng và bundle checkpoint chính thức."
+            "MONAI Detector 3D: worker thử nghiệm từ bundle chính thức. "
+            "Tọa độ world box CHƯA được kiểm định; không vẽ overlay lên CT."
         )
         self.detector_status.setWordWrap(True)
         layout.addWidget(self.detector_status)
@@ -103,7 +104,12 @@ class AIPage(QWidget):
             if row["status"] == "completed":
                 try:
                     result = json.loads(row["result_json"])
-                    if "risk_1_to_6_years" in result:
+                    if "nodule_count" in result:
+                        preview = (
+                            f"{result['nodule_count']} vùng nghi ngờ (tọa độ 3D "
+                            "CHƯA kiểm định; không dùng lâm sàng)"
+                        )
+                    elif "risk_1_to_6_years" in result:
                         preview = " | ".join(
                             f"Năm {j+1}: {x*100:.2f}%"
                             for j, x in enumerate(result["risk_1_to_6_years"])
@@ -181,6 +187,41 @@ class AIPage(QWidget):
             run = db.create_ai_run(series_id, "Sybil", branch)
             args = ["-m", "desktop.sybil_worker", "--input", folder]
             environment = "lungai-sybil"
+        elif kind == "detector":
+            bundle = Path(
+                os.environ.get(
+                    "LUNGAI_MONAI_BUNDLE",
+                    str(Path(__file__).resolve().parent.parent / "external" / "monai_lung_nodule"),
+                )
+            )
+            run = db.create_ai_run(series_id, "MONAI-Detector", "3D", str(bundle))
+            if not (bundle / "models" / "model.pt").is_file() or not (
+                bundle / "configs" / "inference.json"
+            ).is_file():
+                db.finish_ai_run(
+                    run, "unavailable",
+                    error="Thiếu bundle MONAI chính thức: cần models/model.pt và configs/inference.json.",
+                )
+                self.refresh_runs()
+                return
+            answer = QMessageBox.question(
+                self, "Detector thử nghiệm",
+                "MONAI 3D có thể cần GPU 16 GB+ và thời gian chạy dài. "
+                "World coordinates chưa được kiểm định để vẽ lên CT. "
+                "Chỉ thử trên CT DICOM đã ẩn danh?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                db.finish_ai_run(run, "unavailable", error="Người dùng hủy suy luận MONAI.")
+                self.refresh_runs()
+                return
+            output = dicom_store.storage_root().parent / "ai_outputs" / f"run_{run}"
+            args = [
+                "-m", "desktop.detector_worker", "--input", folder,
+                "--bundle", str(bundle), "--output", str(output),
+            ]
+            environment = "lungai-detector"
         else:
             return
         self.run_id = run
