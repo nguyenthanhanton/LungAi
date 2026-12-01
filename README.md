@@ -58,3 +58,25 @@ LungAi/
   .gitignore
   README.md
 ```
+
+### Quản lý bác sĩ, bệnh nhân và lịch sử khám (bản nghiên cứu)
+
+- Danh sách hồ sơ tự chọn bệnh nhân đầu tiên để hiển thị chi tiết khi mở.
+- Ngày sinh hiển thị `DD/MM/YYYY` với lịch chọn ngày; bên trong DB lưu ISO `YYYY-MM-DD`.
+- Điện thoại: bỏ trống hoặc số di động Việt Nam 10 chữ số bắt đầu `03/05/07/08/09`; chấp nhận `+84`, tự chuẩn hóa về `0`.
+- Bỏ ô **Tiền sử hút thuốc (ghi chú cũ)** trên form. Dữ liệu cũ vẫn được giữ trong DB, không hiển thị hoặc tự xóa; thay thế bằng các trường cấu trúc.
+- Mục **Danh mục bác sĩ** quản lý mã, họ tên, chuyên khoa, điện thoại và trạng thái. Khi thêm lần khám bắt buộc chọn bác sĩ đang hoạt động từ DB, không nhập tên tự do. Các lần khám cũ giữ tên bác sĩ đã nhập trước đây.
+- Migrate SQLite tự động khi mở ứng dụng; dữ liệu cũ được giữ lại. Hãy sao lưu trước khi nâng cấp.
+
+Để cập nhật máy Windows:
+
+```bat
+cd /d D:\LungAi
+git pull origin main
+conda activate lungai-app
+python -m unittest discover -s tests -v
+python -m desktop.main
+```
+
+**Quan trọng:** Chưa có tài khoản và phân quyền bác sĩ, nhật ký kiểm toán, mã hóa dữ liệu hay sao lưu tự động; chỉ sử dụng dữ liệu giả/đã ẩn danh.
+
