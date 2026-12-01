@@ -13,7 +13,7 @@ from pathlib import Path
 import SimpleITK as sitk
 import pydicom
 
-def infer(input_dir, bundle_dir, output_dir, prepare_only=False):
+def infer(input_dir, bundle_dir, output_dir, prepare_only=False, low_memory=False):
     files = sorted(Path(input_dir).glob("*.dcm"))
     if len(files) < 2:
         raise ValueError("MONAI cần thể tích CT có nhiều lát cắt DICOM.")
@@ -91,6 +91,20 @@ def infer(input_dir, bundle_dir, output_dir, prepare_only=False):
         "--output_filename", pred_name,
         "--whether_raw_luna16", "true",
     ]
+    if low_memory:
+        # Experimental CPU-friendly settings, not validated for detection accuracy.
+        # MONAI bundle supports nested config override keys using '#'.
+        command.extend([
+            "--force_sliding_window", "true",
+            "--infer_patch_size", "[128, 128, 64]",
+            "--amp", "false",
+            "--dataloader#num_workers", "0",
+        ])
+        (dest / "trial_configuration.json").write_text(
+            json.dumps({"force_sliding_window": True, "infer_patch_size": [128,128,64],
+                        "amp": False, "dataloader#num_workers": 0,
+                        "warning": "Experimental memory-reduced inference; results not validated."},
+                       indent=2), encoding="utf-8")
     result = subprocess.run(
         command, cwd=str(bundle), text=True, capture_output=True,
         timeout=60 * 60, check=False,
@@ -143,6 +157,7 @@ def main():
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--low-memory", action="store_true", help="Experimental sliding window [128,128,64], AMP off, DataLoader workers 0")
     options = parser.parse_args()
     input_dir = options.input
     if options.series_id is not None:
@@ -151,7 +166,7 @@ def main():
         if series is None:
             raise ValueError(f"No stored CT series with id={options.series_id}")
         input_dir = str(dicom_store.stored_files(series)[0].parent)
-    print(json.dumps(infer(input_dir, options.bundle, options.output, options.prepare_only),
+    print(json.dumps(infer(input_dir, options.bundle, options.output, options.prepare_only, options.low_memory),
                      ensure_ascii=False))
 
 if __name__ == "__main__":
