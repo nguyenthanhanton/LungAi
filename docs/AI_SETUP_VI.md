@@ -183,3 +183,29 @@ Log `Chưa cấu hình checkpoint v1/v2` là vấn đề khác: RED-CNN chưa c�
 state_dict phù hợp. Không tạo checkpoint ngẫu nhiên, không coi code GitHub
 là trọng số đã huấn luyện. Cần chỉ định LUNGAI_REDCNN_V1_CKPT và
 LUNGAI_REDCNN_V2_CKPT trỏ đến các file kiểm chứng được nguồn gốc.
+
+## 9. OMP Error #15 khi chạy Sybil trên Windows
+
+Triệu chứng: Sybil khởi động và nạp pretrained model được nhưng khi
+chạy CT, process kết thúc code 3 với:
+
+    OMP: Error #15: Initializing libiomp5md.dll, but found libiomp5md.dll already initialized.
+
+Nguyên nhân nghi ngờ: PyTorch và NumPy/MKL/OpenCV/Scikit-learn tải nhiều
+runtime OpenMP khác nhau trong cùng Python process.
+Để định vị, hãy dùng script CHỈ ĐỌC (không sửa DLL, không sửa Conda):
+
+    conda activate lungai-sybil
+    cd /d D:\LungAi
+    python -m desktop.diagnose_openmp
+
+Script in các file DLL OpenMP ở các thư mục thường gặp của env, sau đó
+thử import torch, numpy, cv2, sybil bằng các Python process tách biệt.
+Ngay cả khi mọi bước import qua, suy luận thật vẫn có thể bị xung đột
+khi thư viện khởi tạo OpenMP muộn. Gửi đường dẫn DLL và exit code của
+các probe để lựa chọn cách sửa thư viện an toàn.
+
+**Không đặt KMP_DUPLICATE_LIB_OK=TRUE; không xóa/đổi tên DLL thủ công,**
+vì có thể dẫn đến crash hoặc kết quả nghiên cứu bị sai.
+
+Tham khảo: https://github.com/pytorch/pytorch/issues/191367
