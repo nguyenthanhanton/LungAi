@@ -157,6 +157,8 @@ class PatientDialog(QDialog):
                 else widget.text()
             )
         date_text = self.birth.text().replace("_", "").strip()
+        if not any(ch.isdigit() for ch in date_text):
+            date_text = ""
         birth = QDate.fromString(date_text, "dd/MM/yyyy")
         result["birth_date"] = birth.toString("yyyy-MM-dd") if birth.isValid() else ""
         status = result["smoking_status"]
@@ -173,6 +175,8 @@ class PatientDialog(QDialog):
             QMessageBox.warning(self, "Thiếu thông tin", "Điền mã bệnh nhân và họ tên.")
             return
         date_text = self.birth.text().replace("_", "").strip()
+        if not any(ch.isdigit() for ch in date_text):
+            date_text = ""
         if date_text:
             birth = QDate.fromString(date_text, "dd/MM/yyyy")
             if not birth.isValid() or birth > QDate.currentDate():
@@ -285,8 +289,13 @@ class PatientPage(QWidget):
             self.details.setText("Chọn một bệnh nhân để xem hồ sơ và lịch sử khám.")
             return
         self.details.setText(
-            f"Mã: {patient['code']}    Tên: {patient['full_name']}\n"
-            f"Tiền sử hút thuốc: {patient['smoking_history'] or 'Chưa ghi'}\n"
+            f"Mã: {patient['code']}    Tên: {patient['full_name']}\\n"
+            f"Hút thuốc: {patient['smoking_status'] or 'Chưa xác định'}; "
+            f"Thời gian hút: {patient['smoking_years'] or 'Chưa rõ'} năm; "
+            f"Tần suất: {patient['smoking_frequency'] or 'Chưa rõ'}; "
+            f"Số điếu/ngày: {patient['cigarettes_per_day'] or 'Chưa rõ'}; "
+            f"Đã bỏ: {patient['years_since_quit'] or 'Chưa rõ'} năm\\n"
+            f"Thông tin hút thuốc trước đây: {patient['smoking_history'] or 'Chưa ghi'}\\n"
             f"Ghi chú: {patient['notes'] or 'Chưa ghi'}"
         )
         visits = db.visits_for(patient["id"])
