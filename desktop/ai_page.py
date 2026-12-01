@@ -175,6 +175,13 @@ class AIPage(QWidget):
         if kind.startswith("redcnn"):
             variant = kind[-2:]
             checkpoint = os.environ.get("LUNGAI_REDCNN_" + variant.upper() + "_CKPT", "")
+            if not checkpoint and variant == "v1":
+                official = (
+                    Path(__file__).resolve().parent.parent / "external" /
+                    "RED-CNN" / "save" / "REDCNN_100000iter.ckpt"
+                )
+                if official.is_file():
+                    checkpoint = str(official)
             run = db.create_ai_run(series_id, "RED-CNN", variant, checkpoint)
             if not checkpoint or not Path(checkpoint).is_file():
                 message = (
