@@ -1,0 +1,234 @@
+"""Run real AI workers in isolated Conda environments without blocking Qt UI."""
+import json
+import os
+from pathlib import Path
+
+from PySide6.QtCore import QProcess, Signal
+from PySide6.QtWidgets import (
+    QComboBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
+    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QHeaderView,
+)
+from desktop import db, dicom_store
+
+class AIPage(QWidget):
+    updated = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.process = None
+        self.run_id = None
+        self.rows = []
+        self.stdout = b""
+        self.stderr = b""
+        layout = QVBoxLayout(self)
+        title = QLabel("Phân tích AI — checkpoint thật")
+        title.setStyleSheet("font-size: 23px; font-weight: bold;")
+        layout.addWidget(title)
+        warning = QLabel(
+            "NGHIÊN CỨU — chưa dùng để chẩn đoán. "
+            "Chỉ chạy trên CT đã ẩn danh. Thiếu checkpoint sẽ báo lỗi."
+        )
+        warning.setWordWrap(True)
+        layout.addWidget(warning)
+
+        top = QHBoxLayout()
+        self.series = QComboBox()
+        self.series.currentIndexChanged.connect(self.refresh_runs)
+        top.addWidget(QLabel("CT series:"))
+        top.addWidget(self.series, 1)
+        reload_button = QPushButton("Làm mới CT")
+        reload_button.clicked.connect(self.reload)
+        top.addWidget(reload_button)
+        layout.addLayout(top)
+
+        buttons = QHBoxLayout()
+        self.run_buttons = []
+        for label, kind in [
+            ("RED-CNN v1", "redcnn_v1"),
+            ("RED-CNN v2", "redcnn_v2"),
+            ("Sybil — CT gốc", "sybil"),
+        ]:
+            button = QPushButton(label)
+            button.clicked.connect(lambda _=False, kind=kind: self.start(kind))
+            buttons.addWidget(button)
+            self.run_buttons.append(button)
+        layout.addLayout(buttons)
+        self.detector_status = QLabel(
+            "MONAI nodule detector: chưa kết nối suy luận 3D. "
+            "Cần bước chuẩn hóa spacing/định hướng và bundle checkpoint chính thức."
+        )
+        self.detector_status.setWordWrap(True)
+        layout.addWidget(self.detector_status)
+
+        self.status = QLabel("Chọn CT và mô hình để chạy.")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(
+            ["Mô hình", "Biến thể", "Trạng thái", "Kết quả / lỗi"]
+        )
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.table, 1)
+        self.reload()
+
+    def reload(self):
+        current = self.series.currentData()
+        self.series.blockSignals(True)
+        self.series.clear()
+        for row in db.list_ct_series():
+            self.series.addItem(
+                f"{row['patient_code']} — {row['description'] or 'CT'} "
+                f"({row['slice_count']} lát; #{row['id']})",
+                row["id"],
+            )
+        if current:
+            for i in range(self.series.count()):
+                if self.series.itemData(i) == current:
+                    self.series.setCurrentIndex(i)
+                    break
+        self.series.blockSignals(False)
+        self.refresh_runs()
+
+    def refresh_runs(self, *_):
+        self.table.setRowCount(0)
+        series_id = self.series.currentData()
+        if series_id is None:
+            return
+        rows = db.list_ai_runs(series_id)
+        self.table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            preview = row["error"]
+            if row["status"] == "completed":
+                try:
+                    result = json.loads(row["result_json"])
+                    if "risk_1_to_6_years" in result:
+                        preview = " | ".join(
+                            f"Năm {j+1}: {x*100:.2f}%"
+                            for j, x in enumerate(result["risk_1_to_6_years"])
+                        )
+                    else:
+                        preview = f"Đã xuất {result.get('slice_count', '?')} lát: {result.get('output_directory', '')}"
+                except (ValueError, TypeError):
+                    preview = "Kết quả không đọc được"
+            for j, value in enumerate((
+                row["model"], row["variant"], row["status"], preview
+            )):
+                self.table.setItem(i, j, QTableWidgetItem(str(value or "")))
+
+    def start(self, kind):
+        if self.process is not None:
+            QMessageBox.information(self, "Đang chạy", "Chỉ chạy một mô hình tại một thời điểm.")
+            return
+        series_id = self.series.currentData()
+        if series_id is None:
+            QMessageBox.warning(self, "Chưa có CT", "Nhập DICOM series ở Lịch sử chụp CT trước.")
+            return
+        record = next((r for r in db.list_ct_series() if r["id"] == series_id), None)
+        if record is None:
+            return
+        try:
+            files = dicom_store.stored_files(record)
+        except (FileNotFoundError, ValueError) as exc:
+            QMessageBox.warning(self, "Thiếu DICOM", str(exc))
+            return
+        folder = str(files[0].parent)
+        run = None
+        if kind.startswith("redcnn"):
+            variant = kind[-2:]
+            checkpoint = os.environ.get("LUNGAI_REDCNN_" + variant.upper() + "_CKPT", "")
+            run = db.create_ai_run(series_id, "RED-CNN", variant, checkpoint)
+            if not checkpoint or not Path(checkpoint).is_file():
+                db.finish_ai_run(run, "unavailable", error=(
+                    f"Chưa cấu hình checkpoint {variant}. "
+                    f"Đặt biến LUNGAI_REDCNN_{variant.upper()}_CKPT "
+                    "trỏ tới file state_dict thực đã huấn luyện."
+                ))
+                self.refresh_runs()
+                return
+            output = dicom_store.storage_root().parent / "ai_outputs" / f"run_{run}"
+            args = [
+                "-m", "desktop.redcnn_worker", "--input", folder,
+                "--checkpoint", checkpoint, "--output", str(output),
+                "--variant", variant,
+            ]
+            environment = "lungai-redcnn"
+        elif kind == "sybil":
+            run = db.create_ai_run(series_id, "Sybil", "sybil_ensemble")
+            args = ["-m", "desktop.sybil_worker", "--input", folder]
+            environment = "lungai-sybil"
+        else:
+            return
+        self.run_id = run
+        self.stdout = b""
+        self.stderr = b""
+        self.process = QProcess(self)
+        self.process.setWorkingDirectory(str(Path(__file__).resolve().parent.parent))
+        self.process.readyReadStandardOutput.connect(
+            lambda: self.capture_output(False)
+        )
+        self.process.readyReadStandardError.connect(
+            lambda: self.capture_output(True)
+        )
+        self.process.finished.connect(self.finish)
+        self.process.errorOccurred.connect(self.process_error)
+        db.finish_ai_run(run, "running")
+        for button in self.run_buttons:
+            button.setEnabled(False)
+        self.status.setText(f"Đang chạy {kind} trong Conda {environment}...")
+        self.process.start(
+            "conda", ["run", "--no-capture-output", "-n", environment, "python", *args]
+        )
+        self.refresh_runs()
+
+    def capture_output(self, is_error):
+        if not self.process:
+            return
+        chunk = bytes(
+            self.process.readAllStandardError() if is_error
+            else self.process.readAllStandardOutput()
+        )
+        if is_error:
+            self.stderr += chunk
+        else:
+            self.stdout += chunk
+
+    def process_error(self, error):
+        if self.process is not None:
+            self.status.setText(f"Lỗi khởi chạy Conda/AI worker: {self.process.errorString()}")
+
+    def finish(self, exit_code, exit_status):
+        self.capture_output(False)
+        self.capture_output(True)
+        try:
+            if exit_code != 0:
+                error = self.stderr.decode("utf-8", errors="replace")[-1600:]
+                if not error:
+                    error = self.stdout.decode("utf-8", errors="replace")[-1600:]
+                db.finish_ai_run(self.run_id, "failed", error=error or "Worker dừng bất thường.")
+                self.status.setText(f"AI chạy thất bại (exit={exit_code}).")
+            else:
+                lines = self.stdout.decode("utf-8", errors="replace").splitlines()
+                parsed = None
+                for line in reversed(lines):
+                    try:
+                        value = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(value, dict):
+                        parsed = value
+                        break
+                if not parsed:
+                    raise ValueError("Worker không trả về JSON kết quả.")
+                db.finish_ai_run(self.run_id, "completed", result=parsed)
+                self.status.setText("Đã chạy AI thật; xem kết quả trong bảng.")
+        except Exception as exc:
+            db.finish_ai_run(self.run_id, "failed", error=str(exc))
+            self.status.setText(f"Không ghi được kết quả: {exc}")
+        finally:
+            self.process.deleteLater()
+            self.process = None
+            self.run_id = None
+            for button in self.run_buttons:
+                button.setEnabled(True)
+            self.refresh_runs()
+            self.updated.emit()
