@@ -15,6 +15,19 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(db.list_patients("TEST")[0]["full_name"], "Da cap nhat")
             db.add_visit(patient_id, "2026-12-01", "Kiem tra", "Bac si mau", "")
             self.assertEqual(len(db.visits_for(patient_id)), 1)
+            db.save_patient({
+                "code": "TEST001", "full_name": "Da cap nhat",
+                "birth_date": "1970-08-15", "smoking_status": "Đang hút",
+                "smoking_years": "20", "smoking_frequency": "Hằng ngày",
+                "cigarettes_per_day": "10",
+            }, patient_id)
+            updated = db.list_patients("TEST")[0]
+            self.assertEqual(updated["birth_date"], "1970-08-15")
+            self.assertEqual(updated["smoking_years"], "20")
+            self.assertEqual(updated["smoking_frequency"], "Hằng ngày")
+            # Reopening/migrating should not erase existing patient rows.
+            db.initialize()
+            self.assertEqual(db.list_patients("TEST")[0]["smoking_status"], "Đang hút")
             with self.assertRaises(ValueError):
                 db.save_patient({"code": "", "full_name": ""})
 
