@@ -78,6 +78,21 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS idx_ct_series_patient ON ct_series(patient_id, imported_at);
         """)
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS ai_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ct_series_id INTEGER NOT NULL REFERENCES ct_series(id) ON DELETE RESTRICT,
+            model TEXT NOT NULL,
+            variant TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL CHECK(status IN ('queued','running','completed','failed','unavailable')),
+            checkpoint TEXT NOT NULL DEFAULT '',
+            result_json TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            started_at TEXT NOT NULL DEFAULT (datetime('now')),
+            completed_at TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_runs_series ON ai_runs(ct_series_id, id);
+        """)
         visit_columns = {row["name"] for row in db.execute("PRAGMA table_info(visits)")}
         if "doctor_id" not in visit_columns:
             db.execute("ALTER TABLE visits ADD COLUMN doctor_id INTEGER REFERENCES doctors(id)")
@@ -208,3 +223,33 @@ def add_ct_series(patient_id, visit_id, meta, storage_key):
             ),
         )
         return cursor.lastrowid
+
+def list_ai_runs(ct_series_id):
+    with connect() as conn:
+        return conn.execute(
+            "SELECT * FROM ai_runs WHERE ct_series_id=? ORDER BY id DESC", (ct_series_id,)
+        ).fetchall()
+
+def create_ai_run(series_id, model, variant="", checkpoint=""):
+    with connect() as conn:
+        row = conn.execute("SELECT id FROM ct_series WHERE id=?", (series_id,)).fetchone()
+        if row is None:
+            raise ValueError("Không tìm thấy CT series.")
+        cur = conn.execute(
+            "INSERT INTO ai_runs(ct_series_id,model,variant,status,checkpoint) VALUES (?,?,?,?,?)",
+            (series_id, model, variant, "queued", checkpoint),
+        )
+        return cur.lastrowid
+
+def finish_ai_run(run_id, status, result=None, error=""):
+    import json
+    if status not in ("running", "completed", "failed", "unavailable"):
+        raise ValueError("Trạng thái AI không hợp lệ.")
+    result_json = json.dumps(result or {}, ensure_ascii=False, allow_nan=False)
+    with connect() as conn:
+        conn.execute(
+            """UPDATE ai_runs SET status=?,result_json=?,error=?,
+               completed_at=CASE WHEN ?='running' THEN '' ELSE datetime('now') END
+               WHERE id=?""",
+            (status, result_json, str(error)[:2000], status, run_id),
+        )
