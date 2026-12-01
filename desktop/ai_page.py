@@ -88,6 +88,9 @@ class AIPage(QWidget):
         diagnostics = QPushButton("Kiểm tra môi trường Conda")
         diagnostics.clicked.connect(self.show_diagnostics)
         log_bar.addWidget(diagnostics)
+        interrupted = QPushButton("Đánh dấu tác vụ treo")
+        interrupted.clicked.connect(self.mark_interrupted)
+        log_bar.addWidget(interrupted)
         root_log = QVBoxLayout()
         layout.addLayout(log_bar)
         self.log_view = QPlainTextEdit()
@@ -358,6 +361,34 @@ class AIPage(QWidget):
                 f"Chưa có log file cho run #{run['id']} (được tạo bằng bản cũ)."
                 f"\nTrạng thái: {run['status']}\nChi tiết: {run['error'] or '-'}"
             )
+
+    def mark_interrupted(self):
+        rows = self.table.selectionModel().selectedRows()
+        if not rows or rows[0].row() >= len(self.rows):
+            QMessageBox.information(self, "Chọn lần chạy", "Chọn một bản ghi running/queued.")
+            return
+        run = self.rows[rows[0].row()]
+        if run["status"] not in ("queued", "running"):
+            QMessageBox.information(self, "Không cần sửa", "Bản ghi không ở trạng thái treo.")
+            return
+        if self.run_id == run["id"]:
+            QMessageBox.warning(self, "Đang chạy", "Không đánh dấu tác vụ đang thực thi.")
+            return
+        response = QMessageBox.question(
+            self, "Xác nhận tác vụ treo",
+            "Chỉ chọn Có khi chắc chắn tiến trình AI này đã dừng. "
+            "Giữ nguyên lịch sử, chuyển trạng thái sang failed?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if response == QMessageBox.StandardButton.Yes:
+            if db.mark_interrupted_ai_run(run["id"]):
+                ai_runtime.append_log(
+                    run["id"], "User marked stale queued/running task as failed",
+                    stream="WARNING",
+                )
+                self.status.setText("Đã sửa bản ghi tác vụ bị treo.")
+            self.refresh_runs()
 
     def copy_log(self):
         QApplication.clipboard().setText(self.log_view.toPlainText())
