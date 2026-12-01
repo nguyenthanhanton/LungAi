@@ -1,0 +1,8 @@
+name: lungai-sybil
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+# After creation, install the official Sybil project into this environment
+# and verify PyTorch/CUDA compatibility. See docs/AI_SETUP_VI.md.
