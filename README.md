@@ -138,3 +138,22 @@ Use `conda env list` to verify the environment exists. See
 [AI Setup](docs/AI_SETUP_VI.md) for exact troubleshooting steps.
 
 Log paths can reveal information about local users/files: redact before sharing.
+
+## Tiến độ kiểm chứng 01/12/2026
+
+- **Sybil — CT gốc**: thành công trên một series DICOM đã ẩn danh gồm 150 lát,
+  `sybil_ensemble`, trong môi trường `lungai-sybil-clean`. Worker trả 6
+  xác suất nguy cơ và thoát mã 0. Chưa đánh giá độ chính xác của mô hình.
+- **RED-CNN v1**: repo chính thức SSinyu có `save/REDCNN_100000iter.ckpt`.
+  Ứng dụng sẽ tự phát hiện file này khi đã clone vào `external/RED-CNN`.
+  Dùng `python -m desktop.redcnn_checkpoint --checkpoint <path>` để kiểm
+  tra tính tương thích state_dict trước khi chạy. Chưa có kết quả suy luận
+  RED-CNN thật trên máy.
+- **RED-CNN v2**: chưa có checkpoint thứ hai được xác minh. Không sao chép
+  checkpoint v1 rồi gọi là v2.
+- **MONAI 3D nodule**: vẫn thử nghiệm và chưa chạy thành công trên máy RTX
+  3050 4 GB. Dùng `python -m desktop.detector_preflight` trong
+  `lungai-detector` để kiểm tra bundle, dependencies và GPU; phép kiểm
+  tra không thực hiện suy luận và không kiểm định tọa độ.
+
+Xem hướng dẫn chi tiết trong `docs/AI_SETUP_VI.md`.
