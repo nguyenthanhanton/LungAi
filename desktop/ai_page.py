@@ -261,7 +261,7 @@ class AIPage(QWidget):
                 "-m", "desktop.detector_worker", "--input", folder,
                 "--bundle", str(bundle), "--output", str(output),
             ]
-            environment = "lungai-detector"
+            environment = os.environ.get("LUNGAI_DETECTOR_ENV", "lungai-detector-clean")
         else:
             return
         self.run_id = run
