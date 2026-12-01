@@ -219,7 +219,7 @@ class AIPage(QWidget):
                     return
             run = db.create_ai_run(series_id, "Sybil", branch)
             args = ["-m", "desktop.sybil_worker", "--input", folder]
-            environment = "lungai-sybil"
+            environment = os.environ.get("LUNGAI_SYBIL_ENV", "lungai-sybil")
         elif kind == "detector":
             bundle = Path(
                 os.environ.get(
