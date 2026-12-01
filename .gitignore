@@ -42,3 +42,8 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Downloaded upstream model repositories and bundles
+external/
+models/
+ai_outputs/
