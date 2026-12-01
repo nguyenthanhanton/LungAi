@@ -2,7 +2,7 @@
 import sqlite3
 import sys
 
-from PySide6.QtCore import Qt, QDate
+from PySide6.QtCore import Qt, QDate, Signal
 from PySide6.QtWidgets import (
     QApplication, QCalendarWidget, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
     QFormLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
@@ -344,6 +344,8 @@ class DoctorPage(QWidget):
 
 
 class PatientPage(QWidget):
+    open_ct_requested = Signal(int)
+
     def __init__(self):
         super().__init__()
         self.records = []
@@ -366,6 +368,9 @@ class PatientPage(QWidget):
         edit = QPushButton("Sửa hồ sơ")
         edit.clicked.connect(self.edit_patient)
         bar.addWidget(edit)
+        view_ct = QPushButton("Xem CT bệnh nhân")
+        view_ct.clicked.connect(self.open_ct)
+        bar.addWidget(view_ct)
         layout.addLayout(bar)
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Mã BN", "Họ tên", "Ngày sinh", "Giới tính", "Điện thoại"])
@@ -463,6 +468,13 @@ class PatientPage(QWidget):
             except sqlite3.IntegrityError:
                 QMessageBox.warning(self, "Trùng mã", "Mã bệnh nhân đã tồn tại.")
 
+    def open_ct(self):
+        patient = self.selected_patient()
+        if patient is None:
+            QMessageBox.information(self, "Chọn hồ sơ", "Chọn bệnh nhân trước khi xem CT.")
+            return
+        self.open_ct_requested.emit(patient["id"])
+
     def create_visit(self):
         patient = self.selected_patient()
         if patient is None:
@@ -487,11 +499,13 @@ class MainWindow(QMainWindow):
         self.nav = QListWidget()
         self.nav.setFixedWidth(200)
         self.pages = QStackedWidget()
+        self.patient_page = PatientPage()
+        self.ct_page = CtPage()
         pages = [
             ("Tổng quan", None, "LungAI Desktop — hệ thống nghiên cứu"),
-            ("Hồ sơ bệnh nhân", PatientPage(), ""),
+            ("Hồ sơ bệnh nhân", self.patient_page, ""),
             ("Danh mục bác sĩ", DoctorPage(), ""),
-            ("Lịch sử chụp CT", CtPage(), ""),
+            ("Lịch sử chụp CT", self.ct_page, ""),
             ("Phân tích AI", None, "RED-CNN / Detector / Sybil: chưa có checkpoint"),
             ("Báo cáo", None, "Báo cáo bác sĩ: chưa triển khai"),
             ("Cài đặt", None, f"Dữ liệu nghiên cứu cục bộ: {db.database_path()}"),
@@ -512,7 +526,15 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.pages, 1)
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         self.nav.currentRowChanged.connect(self.on_page_changed)
+        self.patient_page.open_ct_requested.connect(self.open_patient_ct)
         self.nav.setCurrentRow(1)
+
+    def open_patient_ct(self, patient_id):
+        for index in range(self.nav.count()):
+            if self.nav.item(index).text() == "Lịch sử chụp CT":
+                self.nav.setCurrentRow(index)
+                self.ct_page.select_patient(patient_id)
+                break
 
     def on_page_changed(self, index):
         page = self.pages.widget(index)
