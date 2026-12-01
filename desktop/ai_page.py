@@ -151,6 +151,8 @@ class AIPage(QWidget):
                 row["model"], row["variant"], row["status"], preview
             )):
                 self.table.setItem(i, j, QTableWidgetItem(str(value or "")))
+        if rows:
+            self.table.selectRow(0)
 
     def start(self, kind):
         if self.process is not None:
@@ -175,11 +177,13 @@ class AIPage(QWidget):
             checkpoint = os.environ.get("LUNGAI_REDCNN_" + variant.upper() + "_CKPT", "")
             run = db.create_ai_run(series_id, "RED-CNN", variant, checkpoint)
             if not checkpoint or not Path(checkpoint).is_file():
-                db.finish_ai_run(run, "unavailable", error=(
+                message = (
                     f"Chưa cấu hình checkpoint {variant}. "
                     f"Đặt biến LUNGAI_REDCNN_{variant.upper()}_CKPT "
                     "trỏ tới file state_dict thực đã huấn luyện."
-                ))
+                )
+                db.finish_ai_run(run, "unavailable", error=message)
+                ai_runtime.append_log(run, message, stream="ERROR")
                 self.refresh_runs()
                 return
             output = dicom_store.storage_root().parent / "ai_outputs" / f"run_{run}"
