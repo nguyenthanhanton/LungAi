@@ -4,6 +4,7 @@ Read-only: does not rename or delete DLLs, install packages, or bypass
 Intel's duplicate runtime protection. Run within lungai-sybil.
 """
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -61,7 +62,8 @@ def main():
     print("OpenMP libraries within this environment:", flush=True)
     items = candidates()
     for item in items:
-        print("  ", item, flush=True)
+        digest = hashlib.sha256(item.read_bytes()).hexdigest()[:16]
+        print(f"   {item} | bytes={item.stat().st_size} | sha256_prefix={digest}", flush=True)
     if not items:
         print("  No candidates found in common paths", flush=True)
     if args.quick:
@@ -73,6 +75,7 @@ def main():
         ("torch", "numpy", "cv2"),
         ("numpy", "cv2", "torch"),
         ("sybil",),
+        ("sybil", "numpy", "torch"),
     ]
     for test in tests:
         code, result = probe(test)
