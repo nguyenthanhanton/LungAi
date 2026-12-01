@@ -105,6 +105,19 @@ class CtPage(QWidget):
         self.patient_box.blockSignals(False)
         self.refresh()
 
+    def select_patient(self, patient_id):
+        for index in range(self.patient_box.count()):
+            if self.patient_box.itemData(index) == patient_id:
+                self.patient_box.setCurrentIndex(index)
+                self.refresh()
+                return
+        self.reload_patients()
+        for index in range(self.patient_box.count()):
+            if self.patient_box.itemData(index) == patient_id:
+                self.patient_box.setCurrentIndex(index)
+                self.refresh()
+                return
+
     def refresh(self, *_):
         self.records = []
         self.file_list = []
