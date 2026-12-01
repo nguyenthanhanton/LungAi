@@ -253,3 +253,15 @@ def finish_ai_run(run_id, status, result=None, error=""):
                WHERE id=?""",
             (status, result_json, str(error)[:2000], status, run_id),
         )
+
+def mark_interrupted_ai_run(run_id):
+    """Manually mark an abandoned run as failed after verifying no process runs."""
+    with connect() as conn:
+        cur = conn.execute(
+            """UPDATE ai_runs SET status='failed',
+               error='Tác vụ được đánh dấu thất bại sau khi tiến trình không khởi động hoặc bị gián đoạn.',
+               completed_at=datetime('now')
+               WHERE id=? AND status IN ('queued','running')""",
+            (run_id,),
+        )
+        return cur.rowcount > 0
