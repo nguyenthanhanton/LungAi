@@ -137,12 +137,21 @@ def infer(input_dir, bundle_dir, output_dir, prepare_only=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", required=True)
+    input_opts = parser.add_mutually_exclusive_group(required=True)
+    input_opts.add_argument("--input")
+    input_opts.add_argument("--series-id", type=int)
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--prepare-only", action="store_true")
     options = parser.parse_args()
-    print(json.dumps(infer(options.input, options.bundle, options.output, options.prepare_only),
+    input_dir = options.input
+    if options.series_id is not None:
+        from desktop import db, dicom_store
+        series = next((row for row in db.list_ct_series() if row["id"] == options.series_id), None)
+        if series is None:
+            raise ValueError(f"No stored CT series with id={options.series_id}")
+        input_dir = str(dicom_store.stored_files(series)[0].parent)
+    print(json.dumps(infer(input_dir, options.bundle, options.output, options.prepare_only),
                      ensure_ascii=False))
 
 if __name__ == "__main__":
