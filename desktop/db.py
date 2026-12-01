@@ -51,6 +51,20 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS idx_visits_patient ON visits(patient_id, visit_date);
         """)
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS doctors (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL UNIQUE,
+            full_name TEXT NOT NULL,
+            specialty TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        """)
+        visit_columns = {row["name"] for row in db.execute("PRAGMA table_info(visits)")}
+        if "doctor_id" not in visit_columns:
+            db.execute("ALTER TABLE visits ADD COLUMN doctor_id INTEGER REFERENCES doctors(id)")
         # Safe additive migration for databases created by earlier LungAI versions.
         columns = {row["name"] for row in db.execute("PRAGMA table_info(patients)")}
         for name in (
@@ -94,9 +108,41 @@ def visits_for(patient_id):
             (patient_id,),
         ).fetchall()
 
-def add_visit(patient_id, date, reason, clinician, notes):
+def add_visit(patient_id, date, reason, doctor_id, notes):
+    """Link visit to a registered doctor; save name snapshot for history."""
     with connect() as db:
+        doctor = db.execute(
+            "SELECT id, full_name FROM doctors WHERE id=? AND active=1", (doctor_id,)
+        ).fetchone()
+        if doctor is None:
+            raise ValueError("Hãy chọn bác sĩ hợp lệ trong danh mục.")
         db.execute(
-            "INSERT INTO visits (patient_id,visit_date,reason,clinician,notes) VALUES (?,?,?,?,?)",
-            (patient_id, date, reason.strip(), clinician.strip(), notes.strip()),
+            "INSERT INTO visits (patient_id,visit_date,reason,clinician,notes,doctor_id) VALUES (?,?,?,?,?,?)",
+            (patient_id, date, reason.strip(), doctor["full_name"], notes.strip(), doctor["id"]),
         )
+
+def list_doctors(active_only=False):
+    with connect() as db:
+        return db.execute(
+            "SELECT * FROM doctors " + ("WHERE active=1 " if active_only else "") +
+            "ORDER BY full_name COLLATE NOCASE, id"
+        ).fetchall()
+
+def save_doctor(info, doctor_id=None):
+    fields = ("code", "full_name", "specialty", "phone")
+    values = [str(info.get(k, "")).strip() for k in fields]
+    if not values[0] or not values[1]:
+        raise ValueError("Mã bác sĩ và họ tên không được để trống.")
+    active = int(bool(info.get("active", True)))
+    with connect() as db:
+        if doctor_id is None:
+            cursor = db.execute(
+                "INSERT INTO doctors (code,full_name,specialty,phone,active) VALUES (?,?,?,?,?)",
+                (*values, active),
+            )
+            return cursor.lastrowid
+        db.execute(
+            "UPDATE doctors SET code=?,full_name=?,specialty=?,phone=?,active=? WHERE id=?",
+            (*values, active, doctor_id),
+        )
+        return doctor_id
