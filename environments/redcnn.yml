@@ -1,0 +1,11 @@
+name: lungai-redcnn
+channels:
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - numpy
+  - pip:
+      - pydicom>=3.0,<4
+# Install a matching PyTorch build separately using official instructions:
+# https://pytorch.org/get-started/locally/
